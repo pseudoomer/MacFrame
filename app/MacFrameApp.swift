@@ -2157,15 +2157,31 @@ final class MacFrameViewModel: ObservableObject {
     func setAutoInjectOnUpdate(_ enabled: Bool) {
         autoInjectOnUpdate = enabled
         UserDefaults.standard.set(enabled, forKey: Self.autoInjectKey)
-        if !enabled {
-            let plistPath = (NSHomeDirectory() as NSString).appendingPathComponent("Library/LaunchAgents/io.github.pseudoomer.macframe.autoinject.plist")
-            if FileManager.default.fileExists(atPath: plistPath) {
+        if let script = clientsScriptPath() {
+            let sub = enabled ? "enable-auto" : "disable-auto"
+            Task.detached {
                 let proc = Process()
-                proc.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-                proc.arguments = ["unload", plistPath]
+                proc.executableURL = URL(fileURLWithPath: "/bin/bash")
+                proc.arguments = [script, sub]
+                proc.standardInput = FileHandle.nullDevice
+                proc.standardOutput = FileHandle.nullDevice
+                proc.standardError = FileHandle.nullDevice
                 try? proc.run()
                 proc.waitUntilExit()
-                try? FileManager.default.removeItem(atPath: plistPath)
+            }
+        }
+        if !enabled {
+            let launchDir = (NSHomeDirectory() as NSString).appendingPathComponent("Library/LaunchAgents")
+            for label in ["io.github.pseudoomer.macframe.autoinject.plist", "io.github.moyu.macframe.autoinject.plist"] {
+                let plistPath = (launchDir as NSString).appendingPathComponent(label)
+                if FileManager.default.fileExists(atPath: plistPath) {
+                    let proc = Process()
+                    proc.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+                    proc.arguments = ["unload", plistPath]
+                    try? proc.run()
+                    proc.waitUntilExit()
+                    try? FileManager.default.removeItem(atPath: plistPath)
+                }
             }
         } else {
             didAttemptAutoInject = false
@@ -2393,10 +2409,19 @@ final class MacFrameViewModel: ObservableObject {
         }
         args.append(target)
 
+        let keepAutoWatcher = autoInjectOnUpdate
+        let clientsScript = clientsScriptPath()
+
         Task.detached {
             let proc = Process()
             proc.executableURL = URL(fileURLWithPath: "/bin/bash")
             proc.arguments = args
+            var env = ProcessInfo.processInfo.environment
+            if !keepAutoWatcher {
+                env["MACFRAME_SKIP_AUTO_WATCHER"] = "1"
+            }
+            proc.environment = env
+            proc.standardInput = FileHandle.nullDevice
             let pipe = Pipe()
             proc.standardOutput = pipe
             proc.standardError = pipe
@@ -2410,6 +2435,16 @@ final class MacFrameViewModel: ObservableObject {
                 output = error.localizedDescription
             }
             let code = proc.terminationStatus
+            if code == 0, let script = clientsScript {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/bin/bash")
+                p.arguments = [script, "set-auto", "iina", install ? "1" : "0"]
+                p.standardInput = FileHandle.nullDevice
+                p.standardOutput = FileHandle.nullDevice
+                p.standardError = FileHandle.nullDevice
+                try? p.run()
+                p.waitUntilExit()
+            }
             let lines = output
                 .split(separator: "\n")
                 .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -2423,12 +2458,6 @@ final class MacFrameViewModel: ObservableObject {
                 self.refreshIinaInstallStatus()
                 self.refreshClientsStatus()
                 if code == 0 {
-                    if let script = self.clientsScriptPath() {
-                        let p = Process()
-                        p.executableURL = URL(fileURLWithPath: "/bin/bash")
-                        p.arguments = [script, "set-auto", "iina", install ? "1" : "0"]
-                        try? p.run()
-                    }
                     self.statusLogIsError = false
                     self.statusLogMessage = install ? self.t.statusInjectedOk : self.t.statusRestoredOk
                 } else {
@@ -2659,6 +2688,7 @@ final class MacFrameViewModel: ObservableObject {
 
                 let outPipe = Pipe()
                 let errPipe = Pipe()
+                proc.standardInput = FileHandle.nullDevice
                 proc.standardOutput = outPipe
                 proc.standardError = errPipe
 
@@ -2713,16 +2743,29 @@ final class MacFrameViewModel: ObservableObject {
                 var capturedErr = errBox.msg
                 let remOut = outPipe.fileHandleForReading.readDataToEndOfFile()
                 let remErr = errPipe.fileHandleForReading.readDataToEndOfFile()
+                var remDoneSpeed: Double? = nil
+                var remDoneFrames: UInt64? = nil
+                var remIsHdr: Bool? = nil
                 if !remOut.isEmpty, let txt = String(data: remOut, encoding: .utf8) {
                     for line in txt.split(separator: "\n") {
                         if let data = line.data(using: .utf8),
                            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                           (obj["event"] as? String) == "error",
-                           let msg = obj["message"] as? String {
-                            capturedErr = msg
+                           let ev = obj["event"] as? String {
+                            if ev == "error", let msg = obj["message"] as? String {
+                                capturedErr = msg
+                            } else if ev == "start" {
+                                remIsHdr = ((obj["hdr"] as? Int) ?? 0) > 0
+                            } else if ev == "done" {
+                                remDoneSpeed = obj["fps"] as? Double
+                                remDoneFrames = (obj["frames_out"] as? NSNumber)?.uint64Value
+                                if let hdr = obj["hdr"] as? Int { remIsHdr = hdr > 0 }
+                            }
                         }
                     }
                 }
+                let finalDoneSpeed = remDoneSpeed
+                let finalDoneFrames = remDoneFrames
+                let finalIsHdr = remIsHdr
                 if capturedErr.isEmpty, let errTxt = String(data: remErr, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines), !errTxt.isEmpty {
                     capturedErr = errTxt
                 }
@@ -2736,6 +2779,9 @@ final class MacFrameViewModel: ObservableObject {
 
                 await MainActor.run {
                     guard let curIdx = self.exportQueue.firstIndex(where: { $0.id == itemId }) else { return }
+                    if let hdr = finalIsHdr { self.exportQueue[curIdx].isHdr = hdr }
+                    if let sp = finalDoneSpeed { self.exportQueue[curIdx].speedFps = sp }
+                    if let fo = finalDoneFrames { self.exportQueue[curIdx].framesOut = fo }
                     if cancelledNow {
                         self.exportQueue[curIdx].state = .cancelled
                     } else if rc == 0 {
@@ -3903,6 +3949,12 @@ struct ControlCenterView: View {
                 ProgressView(value: max(0.0, min(1.0, item.progress)))
                     .progressViewStyle(.linear)
                     .tint(MFTheme.activeDot)
+            } else if case .failed(let msg) = item.state, !msg.isEmpty {
+                Text(msg)
+                    .font(.system(size: 10.5))
+                    .foregroundColor(exportStateColor(item.state))
+                    .lineLimit(2)
+                    .help(msg)
             }
         }
         .padding(.horizontal, 10)
@@ -3947,8 +3999,8 @@ struct ControlCenterView: View {
             return t.exportStatusDone
         case .cancelled:
             return t.exportStatusCancelled
-        case .failed(let msg):
-            return "\(t.exportStatusFailed): \(msg)"
+        case .failed:
+            return t.exportStatusFailed
         }
     }
 

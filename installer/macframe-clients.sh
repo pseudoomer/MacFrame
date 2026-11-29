@@ -528,7 +528,19 @@ uninstall_plex() {
     echo "[OK] Restored Plex Desktop (${path})"
 }
 
+AUTO_DISABLED_FILE="${STATE_DIR}/auto_disabled"
+LEGACY_PLIST_PATH="${HOME}/Library/LaunchAgents/io.github.moyu.macframe.autoinject.plist"
+
 refresh_auto_watcher() {
+    if [[ -f "${LEGACY_PLIST_PATH}" ]]; then
+        launchctl unload "${LEGACY_PLIST_PATH}" 2>/dev/null || true
+        rm -f "${LEGACY_PLIST_PATH}"
+    fi
+    if [[ -f "${AUTO_DISABLED_FILE}" ]]; then
+        launchctl unload "${PLIST_PATH}" 2>/dev/null || true
+        rm -f "${PLIST_PATH}" "${WATCHER_SH}"
+        return 0
+    fi
     local watch_paths=()
     if [[ -f "${AUTO_CLIENTS_FILE}" ]]; then
         while IFS= read -r c; do
@@ -687,7 +699,18 @@ case "${cmd}" in
         on="${2:?0 or 1 required}"
         set_auto_client "${client}" "${on}"
         ;;
+    enable-auto)
+        rm -f "${AUTO_DISABLED_FILE}"
+        refresh_auto_watcher
+        ;;
+    disable-auto)
+        touch "${AUTO_DISABLED_FILE}"
+        refresh_auto_watcher
+        ;;
     auto-reinject)
+        if [[ -f "${AUTO_DISABLED_FILE}" ]]; then
+            exit 0
+        fi
         if [[ -f "${AUTO_CLIENTS_FILE}" ]]; then
             while IFS= read -r c; do
                 [[ -z "${c}" ]] && continue

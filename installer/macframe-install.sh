@@ -184,17 +184,28 @@ if [[ -n "${APP_SRC}" ]]; then
     fi
 fi
 
-# 6. Install persistent Auto-Heal LaunchAgent so IINA updates automatically re-inject MacFrame
-# Prefer the self-contained installer inside /Applications/MacFrame.app so deleting the download folder won't break auto-heal
-PERSISTENT_INSTALLER="${ROOT_DIR}/installer/macframe-install.sh"
-if [[ -x "${INSTALLED_APP}/Contents/Resources/installer/macframe-install.sh" ]]; then
-    PERSISTENT_INSTALLER="${INSTALLED_APP}/Contents/Resources/installer/macframe-install.sh"
-fi
+# 6. Install persistent Auto-Heal LaunchAgent so player updates automatically re-inject MacFrame
+if [[ "${MACFRAME_SKIP_AUTO_WATCHER:-0}" != "1" ]]; then
+    CLIENTS_CLI=""
+    if [[ -x "${INSTALLED_APP}/Contents/Resources/installer/macframe-clients.sh" ]]; then
+        CLIENTS_CLI="${INSTALLED_APP}/Contents/Resources/installer/macframe-clients.sh"
+    elif [[ -x "${ROOT_DIR}/installer/macframe-clients.sh" ]]; then
+        CLIENTS_CLI="${ROOT_DIR}/installer/macframe-clients.sh"
+    fi
 
-WATCHER_DIR="${HOME}/Library/Application Support/MacFrame"
-WATCHER_SH="${WATCHER_DIR}/auto-reinject.sh"
-mkdir -p "${WATCHER_DIR}"
-cat > "${WATCHER_SH}" <<EOF
+    if [[ -n "${CLIENTS_CLI}" ]]; then
+        "${CLIENTS_CLI}" set-auto iina 1 >/dev/null 2>&1 || true
+        echo "  [OK] Enabled multi-client auto-reinject watcher for IINA updates"
+    else
+        PERSISTENT_INSTALLER="${ROOT_DIR}/installer/macframe-install.sh"
+        if [[ -x "${INSTALLED_APP}/Contents/Resources/installer/macframe-install.sh" ]]; then
+            PERSISTENT_INSTALLER="${INSTALLED_APP}/Contents/Resources/installer/macframe-install.sh"
+        fi
+
+        WATCHER_DIR="${HOME}/Library/Application Support/MacFrame"
+        WATCHER_SH="${WATCHER_DIR}/auto-reinject.sh"
+        mkdir -p "${WATCHER_DIR}"
+        cat > "${WATCHER_SH}" <<EOF
 #!/usr/bin/env bash
 if [[ -d "${TARGET_APP}/Contents/Frameworks" && ! -f "${TARGET_APP}/Contents/Frameworks/libmacframe.dylib" ]]; then
     if [[ -x "${PERSISTENT_INSTALLER}" ]]; then
@@ -202,12 +213,12 @@ if [[ -d "${TARGET_APP}/Contents/Frameworks" && ! -f "${TARGET_APP}/Contents/Fra
     fi
 fi
 EOF
-chmod +x "${WATCHER_SH}"
+        chmod +x "${WATCHER_SH}"
 
-LAUNCH_AGENTS_DIR="${HOME}/Library/LaunchAgents"
-PLIST_PATH="${LAUNCH_AGENTS_DIR}/io.github.pseudoomer.macframe.autoinject.plist"
-mkdir -p "${LAUNCH_AGENTS_DIR}"
-cat > "${PLIST_PATH}" <<EOF
+        LAUNCH_AGENTS_DIR="${HOME}/Library/LaunchAgents"
+        PLIST_PATH="${LAUNCH_AGENTS_DIR}/io.github.pseudoomer.macframe.autoinject.plist"
+        mkdir -p "${LAUNCH_AGENTS_DIR}"
+        cat > "${PLIST_PATH}" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -227,9 +238,11 @@ cat > "${PLIST_PATH}" <<EOF
 </dict>
 </plist>
 EOF
-launchctl unload "${PLIST_PATH}" 2>/dev/null || true
-launchctl load "${PLIST_PATH}" 2>/dev/null || true
-echo "  [OK] Enabled auto-reinject watcher for IINA updates (${PLIST_PATH})"
+        launchctl unload "${PLIST_PATH}" 2>/dev/null || true
+        launchctl load "${PLIST_PATH}" 2>/dev/null || true
+        echo "  [OK] Enabled auto-reinject watcher for IINA updates (${PLIST_PATH})"
+    fi
+fi
 
 # 7. If target IINA is currently running without libmacframe.dylib loaded, stop it so next launch uses the injected engine
 RUNNING_PID="$(pgrep -f "${TARGET_APP}/Contents/MacOS/IINA" | head -n 1 || true)"
