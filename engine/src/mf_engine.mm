@@ -1098,6 +1098,17 @@ struct mf_engine {
         stats.current_tier = governor.current_tier();
     }
 
+    static const char *detect_host_client_name() {
+        const char *prog = getprogname();
+        if (!prog || !prog[0]) return "Unknown";
+        if (strcmp(prog, "IINA") == 0 || strcmp(prog, "iina-cli") == 0) return "IINA";
+        if (strcmp(prog, "mpv") == 0) return "mpv";
+        if (strcmp(prog, "VLC") == 0 || strcmp(prog, "vlc") == 0) return "VLC";
+        if (strstr(prog, "Jellyfin") != nullptr) return "Jellyfin";
+        if (strcmp(prog, "Plex") == 0 || strstr(prog, "Plex") != nullptr) return "Plex";
+        return prog;
+    }
+
     void publish_to_ipc() {
         if (!ipc_state || ipc_state->magic != MF_IPC_MAGIC) return;
         stats.scene_cuts   = timeline.scene_cuts();
@@ -1111,6 +1122,8 @@ struct mf_engine {
         ipc_state->source_fps   = cfg.in_fps;
         ipc_state->output_fps   = cfg.out_fps;
         ipc_state->is_hdr       = stats.is_hdr;
+        std::snprintf(ipc_state->active_client, sizeof(ipc_state->active_client), "%s",
+                      detect_host_client_name());
         ipc_state->stats        = stats;
     }
 };

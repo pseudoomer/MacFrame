@@ -29,6 +29,14 @@
 #include "filters.h"
 #include "video.h"
 
+#if LIBAVFILTER_VERSION_MAJOR >= 10
+#define MF_FILTER_LINK(link) ff_filter_link(link)
+typedef FilterLink MFFilterLink;
+#else
+#define MF_FILTER_LINK(link) (link)
+typedef AVFilterLink MFFilterLink;
+#endif
+
 /* --- MacFrame Engine C ABI v2 (matched to engine/include/macframe/macframe.h & mf_ipc.h) --- */
 #define MF_ABI_VERSION 2u
 #define MF_OK          0
@@ -338,8 +346,9 @@ static const AVFrame *find_template_for_pts(const MacFrameContext *s, double pts
     double best_dt = 1e30;
     int i;
     for (i = 0; i < TMPL_RING_SIZE; ++i) {
+        double dt;
         if (!s->tmpl_ring[i].valid) continue;
-        double dt = fabs(s->tmpl_ring[i].pts_sec - pts_sec);
+        dt = fabs(s->tmpl_ring[i].pts_sec - pts_sec);
         if (dt < best_dt) {
             best_dt = dt;
             best = s->tmpl_ring[i].frame;
@@ -353,8 +362,8 @@ static int macframe_config_output(AVFilterLink *outlink)
     AVFilterContext *avctx = outlink->src;
     MacFrameContext *s = avctx->priv;
     AVFilterLink *inlink = avctx->inputs[0];
-    FilterLink *inl = ff_filter_link(inlink);
-    FilterLink *outl = ff_filter_link(outlink);
+    MFFilterLink *inl = MF_FILTER_LINK(inlink);
+    MFFilterLink *outl = MF_FILTER_LINK(outlink);
     int err;
     double target_fps;
     uint32_t cv_pixfmt = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
@@ -362,8 +371,10 @@ static int macframe_config_output(AVFilterLink *outlink)
     outlink->w = inlink->w;
     outlink->h = inlink->h;
     outlink->sample_aspect_ratio = inlink->sample_aspect_ratio;
+#if LIBAVFILTER_VERSION_MAJOR >= 10
     outlink->colorspace = inlink->colorspace;
     outlink->color_range = inlink->color_range;
+#endif
 
     s->in_fps = (inl->frame_rate.num > 0 && inl->frame_rate.den > 0)
                     ? av_q2d(inl->frame_rate)
@@ -401,12 +412,16 @@ static int macframe_config_output(AVFilterLink *outlink)
         hw_out->sw_format = hw_in->sw_format;
         hw_out->width     = outlink->w;
         hw_out->height    = outlink->h;
+#if LIBAVUTIL_VERSION_MAJOR >= 58
         ((AVVTFramesContext *)hw_out->hwctx)->color_range =
             ((AVVTFramesContext *)hw_in->hwctx)->color_range;
+#endif
 
+#if LIBAVFILTER_VERSION_MAJOR >= 9
         err = ff_filter_init_hw_frames(avctx, outlink, 1);
         if (err < 0)
             return err;
+#endif
 
         err = av_hwframe_ctx_init(outl->hw_frames_ctx);
         if (err < 0) {
@@ -414,21 +429,34 @@ static int macframe_config_output(AVFilterLink *outlink)
             return err;
         }
 
-        if (hw_in->sw_format == AV_PIX_FMT_P010LE || hw_in->sw_format == AV_PIX_FMT_P010BE) {
-            cv_pixfmt = (inlink->color_range == AVCOL_RANGE_JPEG)
-                ? kCVPixelFormatType_420YpCbCr10BiPlanarFullRange
-                : kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange;
-        } else if (hw_in->sw_format == AV_PIX_FMT_BGRA) {
-            cv_pixfmt = kCVPixelFormatType_32BGRA;
-        } else if (inlink->color_range == AVCOL_RANGE_JPEG) {
-            cv_pixfmt = kCVPixelFormatType_420YpCbCr8BiPlanarFullRange;
+        {
+#if LIBAVFILTER_VERSION_MAJOR >= 10
+            bool full_range = (inlink->color_range == AVCOL_RANGE_JPEG);
+#else
+            bool full_range = false;
+#endif
+            if (hw_in->sw_format == AV_PIX_FMT_P010LE || hw_in->sw_format == AV_PIX_FMT_P010BE) {
+                cv_pixfmt = full_range
+                    ? kCVPixelFormatType_420YpCbCr10BiPlanarFullRange
+                    : kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange;
+            } else if (hw_in->sw_format == AV_PIX_FMT_BGRA) {
+                cv_pixfmt = kCVPixelFormatType_32BGRA;
+            } else if (full_range) {
+                cv_pixfmt = kCVPixelFormatType_420YpCbCr8BiPlanarFullRange;
+            }
         }
     } else if (inlink->format == AV_PIX_FMT_P010LE || inlink->format == AV_PIX_FMT_YUV420P10LE) {
+#if LIBAVFILTER_VERSION_MAJOR >= 10
         cv_pixfmt = (inlink->color_range == AVCOL_RANGE_JPEG)
             ? kCVPixelFormatType_420YpCbCr10BiPlanarFullRange
             : kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange;
+#else
+        cv_pixfmt = kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange;
+#endif
+#if LIBAVFILTER_VERSION_MAJOR >= 10
     } else if (inlink->color_range == AVCOL_RANGE_JPEG) {
         cv_pixfmt = kCVPixelFormatType_420YpCbCr8BiPlanarFullRange;
+#endif
     }
 
     if (!s->passthrough_fallback && s->fn_create) {
@@ -501,7 +529,28 @@ static void attach_hdr_side_data(AVFilterContext *avctx, CVPixelBufferRef pb, co
     const AVFrameSideData *sd_md;
     const AVFrameSideData *sd_cll;
 
+#if LIBAVUTIL_VERSION_MAJOR >= 58
     av_vt_pixbuf_set_attachments(avctx, pb, in);
+#else
+    (void)avctx;
+    if (in->color_primaries == AVCOL_PRI_BT2020) {
+        CVBufferSetAttachment(pb, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_2020, kCVAttachmentMode_ShouldPropagate);
+    } else if (in->color_primaries == AVCOL_PRI_BT709) {
+        CVBufferSetAttachment(pb, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, kCVAttachmentMode_ShouldPropagate);
+    }
+    if (in->color_trc == AVCOL_TRC_SMPTE2084) {
+        CVBufferSetAttachment(pb, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ, kCVAttachmentMode_ShouldPropagate);
+    } else if (in->color_trc == AVCOL_TRC_ARIB_STD_B67) {
+        CVBufferSetAttachment(pb, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_2100_HLG, kCVAttachmentMode_ShouldPropagate);
+    } else if (in->color_trc == AVCOL_TRC_BT709) {
+        CVBufferSetAttachment(pb, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, kCVAttachmentMode_ShouldPropagate);
+    }
+    if (in->colorspace == AVCOL_SPC_BT2020_NCL || in->colorspace == AVCOL_SPC_BT2020_CL) {
+        CVBufferSetAttachment(pb, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_2020, kCVAttachmentMode_ShouldPropagate);
+    } else if (in->colorspace == AVCOL_SPC_BT709) {
+        CVBufferSetAttachment(pb, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, kCVAttachmentMode_ShouldPropagate);
+    }
+#endif
 
     sd_md = av_frame_get_side_data(in, AV_FRAME_DATA_MASTERING_DISPLAY_METADATA);
     if (sd_md && sd_md->size >= sizeof(AVMasteringDisplayMetadata)) {
@@ -511,6 +560,7 @@ static void attach_hdr_side_data(AVFilterContext *avctx, CVPixelBufferRef pb, co
             /* SMPTE ST 2086: G, B, R, White Point (in 0.00002), max_lum, min_lum (in 0.0001) */
             const int order[3] = { 1, 2, 0 };
             int i;
+            CFDataRef data;
             for (i = 0; i < 3; ++i) {
                 int idx = order[i];
                 uint16_t gx = (uint16_t)llround(av_q2d(md->display_primaries[idx][0]) * 50000.0);
@@ -523,7 +573,7 @@ static void attach_hdr_side_data(AVFilterContext *avctx, CVPixelBufferRef pb, co
             write_be32(buf + 16, (uint32_t)llround(av_q2d(md->max_luminance) * 10000.0));
             write_be32(buf + 20, (uint32_t)llround(av_q2d(md->min_luminance) * 10000.0));
 
-            CFDataRef data = CFDataCreate(kCFAllocatorDefault, buf, sizeof(buf));
+            data = CFDataCreate(kCFAllocatorDefault, buf, sizeof(buf));
             if (data) {
                 CVBufferSetAttachment(pb, kCVImageBufferMasteringDisplayColorVolumeKey,
                                       data, kCVAttachmentMode_ShouldPropagate);
@@ -536,9 +586,10 @@ static void attach_hdr_side_data(AVFilterContext *avctx, CVPixelBufferRef pb, co
     if (sd_cll && sd_cll->size >= sizeof(AVContentLightMetadata)) {
         const AVContentLightMetadata *cll = (const AVContentLightMetadata *)sd_cll->data;
         uint8_t buf[4];
+        CFDataRef data;
         write_be16(buf + 0, (uint16_t)cll->MaxCLL);
         write_be16(buf + 2, (uint16_t)cll->MaxFALL);
-        CFDataRef data = CFDataCreate(kCFAllocatorDefault, buf, sizeof(buf));
+        data = CFDataCreate(kCFAllocatorDefault, buf, sizeof(buf));
         if (data) {
             CVBufferSetAttachment(pb, kCVImageBufferContentLightLevelInfoKey,
                                   data, kCVAttachmentMode_ShouldPropagate);
@@ -662,7 +713,7 @@ static AVFrame *wrap_output_cvpixelbuffer(AVFilterLink *outlink,
         out->width  = outlink->w;
         out->height = outlink->h;
         out->format = AV_PIX_FMT_VIDEOTOOLBOX;
-        out->hw_frames_ctx = av_buffer_ref(ff_filter_link(outlink)->hw_frames_ctx);
+        out->hw_frames_ctx = av_buffer_ref(MF_FILTER_LINK(outlink)->hw_frames_ctx);
         out->buf[0] = av_buffer_create((uint8_t *)pixbuf,
                                        sizeof(CVPixelBufferRef),
                                        macframe_cvbuf_release,
@@ -751,7 +802,11 @@ static AVFrame *wrap_output_cvpixelbuffer(AVFilterLink *outlink,
 
     tb = av_q2d(outlink->time_base);
     out->pts = (tb > 0.0) ? llround(out_pts_sec / tb) : 0;
+#if LIBAVFILTER_VERSION_MAJOR >= 9
     out->duration = 1;
+#else
+    out->pkt_duration = 1;
+#endif
     return out;
 }
 
@@ -913,6 +968,7 @@ static const AVFilterPad macframe_outputs[] = {
     },
 };
 
+#if LIBAVFILTER_VERSION_MAJOR >= 11
 const FFFilter ff_vf_macframe = {
     .p.name         = "macframe",
     .p.description  = NULL_IF_CONFIG_SMALL("Apple Silicon native real-time frame interpolation (MacFrame)"),
@@ -927,6 +983,24 @@ const FFFilter ff_vf_macframe = {
     FILTER_PIXFMTS_ARRAY(macframe_pix_fmts),
     .flags_internal = FF_FILTER_FLAG_HWFRAME_AWARE,
 };
+#else
+const AVFilter ff_vf_macframe = {
+    .name           = "macframe",
+    .description    = NULL_IF_CONFIG_SMALL("Apple Silicon native real-time frame interpolation (MacFrame)"),
+    .priv_class     = &macframe_class,
+#ifdef AVFILTER_FLAG_HWDEVICE
+    .flags          = AVFILTER_FLAG_HWDEVICE,
+#endif
+    .priv_size      = sizeof(MacFrameContext),
+    .init           = macframe_init,
+    .uninit         = macframe_uninit,
+    .activate       = macframe_activate,
+    FILTER_INPUTS(macframe_inputs),
+    FILTER_OUTPUTS(macframe_outputs),
+    FILTER_PIXFMTS_ARRAY(macframe_pix_fmts),
+    .flags_internal = FF_FILTER_FLAG_HWFRAME_AWARE,
+};
+#endif
 
 #if defined(__APPLE__) && defined(__aarch64__)
 __attribute__((constructor))
@@ -934,6 +1008,9 @@ static void macframe_avfilter_autoload(void)
 {
     char sibling_path[1024] = {0};
     Dl_info dli;
+    const char *env_lib = getenv("MACFRAME_LIB");
+    const char *cands[4];
+    size_t i;
     if (dladdr((const void *)&macframe_avfilter_autoload, &dli) && dli.dli_fname) {
         const char *slash = strrchr(dli.dli_fname, '/');
         if (slash) {
@@ -941,8 +1018,17 @@ static void macframe_avfilter_autoload(void)
             if (dir_len + sizeof("/libmacframe.dylib") < sizeof(sibling_path)) {
                 memcpy(sibling_path, dli.dli_fname, dir_len);
                 strcpy(sibling_path + dir_len, "/libmacframe.dylib");
-                dlopen(sibling_path, RTLD_NOW | RTLD_LOCAL);
             }
+        }
+    }
+    cands[0] = env_lib;
+    cands[1] = sibling_path[0] ? sibling_path : NULL;
+    cands[2] = "/opt/homebrew/lib/libmacframe.dylib";
+    cands[3] = "/usr/local/lib/libmacframe.dylib";
+    for (i = 0; i < 4; ++i) {
+        if (cands[i] && cands[i][0]) {
+            if (dlopen(cands[i], RTLD_NOW | RTLD_LOCAL))
+                break;
         }
     }
 }

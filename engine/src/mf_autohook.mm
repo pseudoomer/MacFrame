@@ -33,6 +33,7 @@
 
 namespace {
 
+using mpv_create_fn              = void *(*)(void);
 using mpv_initialize_fn          = int (*)(void *ctx);
 using mpv_wait_event_fn          = void *(*)(void *ctx, double timeout);
 using mpv_get_property_string_fn = char *(*)(void *ctx, const char *name);
@@ -41,6 +42,7 @@ using mpv_command_fn             = int (*)(void *ctx, const char **args);
 using mpv_free_fn                = void (*)(void *data);
 using mpv_destroy_fn             = void (*)(void *ctx);
 
+static mpv_create_fn              orig_mpv_create              = nullptr;
 static mpv_initialize_fn          orig_mpv_initialize          = nullptr;
 static mpv_wait_event_fn          orig_mpv_wait_event          = nullptr;
 static mpv_get_property_string_fn orig_mpv_get_property_string = nullptr;
@@ -98,6 +100,14 @@ static void unregister_ctx(void *ctx) {
     }
 }
 
+static void *hook_mpv_create(void) {
+    void *ctx = orig_mpv_create ? orig_mpv_create() : nullptr;
+    if (ctx) {
+        register_ctx(ctx);
+    }
+    return ctx;
+}
+
 static int hook_mpv_initialize(void *ctx) {
     int r = orig_mpv_initialize ? orig_mpv_initialize(ctx) : -1;
     if (r >= 0 && ctx) {
@@ -141,20 +151,26 @@ static void patch_section_pointers(const struct mach_header_64 *mh,
     uint8_t *sec = getsectiondata(mh, segname, sectname, &size);
     if (!sec || size < sizeof(void *)) return;
 
+    const bool is_const = (strcmp(segname, "__DATA_CONST") == 0);
     vm_address_t page_start = (vm_address_t)sec & ~(vm_address_t)(vm_page_size - 1);
     vm_size_t page_len = (((vm_address_t)sec + size - page_start) + vm_page_size - 1) &
                          ~(vm_size_t)(vm_page_size - 1);
 
-    kern_return_t kr = vm_protect(mach_task_self(), page_start, page_len, FALSE,
-                                  VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY);
-    if (kr != KERN_SUCCESS) return;
+    if (is_const) {
+        kern_return_t kr = vm_protect(mach_task_self(), page_start, page_len, FALSE,
+                                      VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY);
+        if (kr != KERN_SUCCESS) return;
+    }
 
     int patched = 0;
     void **slots = reinterpret_cast<void **>(sec);
     size_t count = size / sizeof(void *);
     for (size_t i = 0; i < count; ++i) {
         void *val = slots[i];
-        if (orig_mpv_initialize && val == reinterpret_cast<void *>(orig_mpv_initialize)) {
+        if (orig_mpv_create && val == reinterpret_cast<void *>(orig_mpv_create)) {
+            slots[i] = reinterpret_cast<void *>(&hook_mpv_create);
+            patched++;
+        } else if (orig_mpv_initialize && val == reinterpret_cast<void *>(orig_mpv_initialize)) {
             slots[i] = reinterpret_cast<void *>(&hook_mpv_initialize);
             patched++;
         } else if (orig_mpv_wait_event && val == reinterpret_cast<void *>(orig_mpv_wait_event)) {
@@ -175,11 +191,23 @@ static void patch_section_pointers(const struct mach_header_64 *mh,
         autohook_log("[autohook] Patched %d GOT slots in %s.%s", patched, segname, sectname);
     }
 
-    vm_protect(mach_task_self(), page_start, page_len, FALSE, VM_PROT_READ);
+    if (is_const) {
+        vm_protect(mach_task_self(), page_start, page_len, FALSE, VM_PROT_READ);
+    }
+}
+
+static const char *detect_autohook_client(const char *prog) {
+    if (!prog || !prog[0]) return nullptr;
+    if (strcmp(prog, "IINA") == 0 || strcmp(prog, "iina-cli") == 0) return "IINA";
+    if (strstr(prog, "Jellyfin") != nullptr) return "Jellyfin";
+    if (strcmp(prog, "Plex") == 0) return "Plex";
+    if (strcmp(prog, "mpv") == 0) return "mpv";
+    return nullptr;
 }
 
 static bool install_got_hooks() {
     if (!orig_mpv_initialize) {
+        orig_mpv_create              = reinterpret_cast<mpv_create_fn>(dlsym(RTLD_DEFAULT, "mpv_create"));
         orig_mpv_initialize          = reinterpret_cast<mpv_initialize_fn>(dlsym(RTLD_DEFAULT, "mpv_initialize"));
         orig_mpv_wait_event          = reinterpret_cast<mpv_wait_event_fn>(dlsym(RTLD_DEFAULT, "mpv_wait_event"));
         orig_mpv_get_property_string = reinterpret_cast<mpv_get_property_string_fn>(dlsym(RTLD_DEFAULT, "mpv_get_property_string"));
@@ -193,11 +221,30 @@ static bool install_got_hooks() {
         return false;
     }
 
+    const char *exe_path = _dyld_get_image_name(0);
+    std::string app_root;
+    if (exe_path) {
+        const char *p = strstr(exe_path, ".app/");
+        if (p) {
+            app_root.assign(exe_path, static_cast<size_t>(p - exe_path + 5));
+        }
+    }
+
     uint32_t img_count = _dyld_image_count();
     for (uint32_t i = 0; i < img_count; ++i) {
         const char *name = _dyld_get_image_name(i);
         if (!name) continue;
-        if (i == 0 || strstr(name, "/MacOS/IINA") != nullptr) {
+        if (strstr(name, "libmpv") != nullptr ||
+            strstr(name, "libmacframe") != nullptr ||
+            strstr(name, "libavfilter") != nullptr ||
+            strstr(name, "Qt") != nullptr ||
+            strstr(name, "PlexMediaServer") != nullptr) {
+            continue;
+        }
+        bool in_app = (i == 0) ||
+                      (!app_root.empty() && strncmp(name, app_root.c_str(), app_root.size()) == 0) ||
+                      (strstr(name, "/MacOS/IINA") != nullptr);
+        if (in_app) {
             const auto *mh = reinterpret_cast<const struct mach_header_64 *>(_dyld_get_image_header(i));
             if (!mh || mh->magic != MH_MAGIC_64) continue;
             patch_section_pointers(mh, "__DATA_CONST", "__got");
@@ -360,9 +407,17 @@ static void autohook_worker() {
     autohook_log("[autohook] worker started ipc=%p", ipc);
 
     while (true) {
-        if (!hooked) {
-            hooked = install_got_hooks();
-            autohook_log("[autohook] install_got_hooks -> %d", (int)hooked);
+        bool has_sessions = false;
+        {
+            std::lock_guard<std::mutex> lock(g_mtx);
+            has_sessions = !g_sessions.empty();
+        }
+        if (!hooked || !has_sessions) {
+            bool ok = install_got_hooks();
+            if (!hooked) {
+                hooked = ok;
+                autohook_log("[autohook] install_got_hooks -> %d", (int)hooked);
+            }
         }
         if (ipc && hooked) {
             std::vector<MpvSession> snapshot;
@@ -389,13 +444,13 @@ __attribute__((constructor))
 static void mf_autohook_ctor() {
     const char *prog = getprogname();
     autohook_log("[autohook] ctor loaded in prog=%s pid=%d", prog ? prog : "null", getpid());
-    bool is_iina = (prog && (strcmp(prog, "IINA") == 0 || strcmp(prog, "iina-cli") == 0));
-    if (!is_iina && !getenv("MACFRAME_FORCE_AUTOHOOK")) {
+    const char *client = detect_autohook_client(prog);
+    if (!client && !getenv("MACFRAME_FORCE_AUTOHOOK")) {
         return;
     }
     std::thread(autohook_worker).detach();
     if (mf_ipc_state *st = mf_ipc_open()) {
-        std::snprintf(st->active_client, sizeof(st->active_client), "%s", "IINA");
+        std::snprintf(st->active_client, sizeof(st->active_client), "%s", client ? client : "Custom");
         mf_ipc_close(st);
     }
 }

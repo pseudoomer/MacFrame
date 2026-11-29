@@ -34,22 +34,34 @@ chmod u+w "${DIST_DIR}/libmacframe.dylib"
 install_name_tool -id "@rpath/libmacframe.dylib" "${DIST_DIR}/libmacframe.dylib"
 codesign --force --sign - "${DIST_DIR}/libmacframe.dylib"
 cp -f "${DIST_DIR}/libmacframe.dylib" "${DIST_DIR}/libmacframe.1.dylib"
+if [[ -f "${BUILD_DIR}/libmacframe_plugin.dylib" ]]; then
+    cp -f "${BUILD_DIR}/libmacframe_plugin.dylib" "${DIST_DIR}/libmacframe_plugin.dylib"
+    chmod u+w "${DIST_DIR}/libmacframe_plugin.dylib"
+    install_name_tool -id "@rpath/libmacframe_plugin.dylib" "${DIST_DIR}/libmacframe_plugin.dylib"
+    codesign --force --sign - "${DIST_DIR}/libmacframe_plugin.dylib"
+fi
 
 # Embed installer, ABI verifier, IINA plugin, and prebuilt dylibs inside MacFrame.app
 # so /Applications/MacFrame.app can inject, auto-reinject, and restore IINA completely standalone
 PAYLOAD_DIR="${STAGE_BUNDLE}/Contents/Resources"
-mkdir -p "${PAYLOAD_DIR}/installer" "${PAYLOAD_DIR}/scripts" "${PAYLOAD_DIR}/iina-plugin" "${PAYLOAD_DIR}/dist"
+mkdir -p "${PAYLOAD_DIR}/installer" "${PAYLOAD_DIR}/scripts" "${PAYLOAD_DIR}/iina-plugin" "${PAYLOAD_DIR}/mpv" "${PAYLOAD_DIR}/dist"
 cp -f "${ROOT_DIR}/installer/macframe-install.sh" "${PAYLOAD_DIR}/installer/macframe-install.sh"
 cp -f "${ROOT_DIR}/installer/macframe-uninstall.sh" "${PAYLOAD_DIR}/installer/macframe-uninstall.sh"
-chmod +x "${PAYLOAD_DIR}/installer/macframe-install.sh" "${PAYLOAD_DIR}/installer/macframe-uninstall.sh"
+cp -f "${ROOT_DIR}/installer/macframe-clients.sh" "${PAYLOAD_DIR}/installer/macframe-clients.sh"
+chmod +x "${PAYLOAD_DIR}/installer/macframe-install.sh" "${PAYLOAD_DIR}/installer/macframe-uninstall.sh" "${PAYLOAD_DIR}/installer/macframe-clients.sh"
 cp -f "${ROOT_DIR}/scripts/verify-abi.sh" "${PAYLOAD_DIR}/scripts/verify-abi.sh"
 chmod +x "${PAYLOAD_DIR}/scripts/verify-abi.sh"
 rm -rf "${PAYLOAD_DIR}/iina-plugin/MacFrame.iinaplugin"
 cp -R "${ROOT_DIR}/iina-plugin/MacFrame.iinaplugin" "${PAYLOAD_DIR}/iina-plugin/MacFrame.iinaplugin"
-cp -f "${DIST_DIR}/libmacframe.dylib" "${PAYLOAD_DIR}/dist/libmacframe.dylib"
-if [[ -f "${DIST_DIR}/libavfilter.12.dylib" ]]; then
-    cp -f "${DIST_DIR}/libavfilter.12.dylib" "${PAYLOAD_DIR}/dist/libavfilter.12.dylib"
+if [[ -f "${ROOT_DIR}/mpv/macframe.lua" ]]; then
+    cp -f "${ROOT_DIR}/mpv/macframe.lua" "${PAYLOAD_DIR}/mpv/macframe.lua"
 fi
+cp -f "${DIST_DIR}/libmacframe.dylib" "${PAYLOAD_DIR}/dist/libmacframe.dylib"
+for d in libmacframe_plugin.dylib libavfilter.12.dylib libavfilter.12.mpv.dylib libavfilter.10.jellyfin.dylib libavfilter.8.plex.dylib; do
+    if [[ -f "${DIST_DIR}/${d}" ]]; then
+        cp -f "${DIST_DIR}/${d}" "${PAYLOAD_DIR}/dist/${d}"
+    fi
+done
 
 swiftc -O -parse-as-library -target arm64-apple-macosx26.0 "${ROOT_DIR}/app/MacFrameApp.swift" \
     -import-objc-header "${ROOT_DIR}/engine/include/macframe/mf_ipc.h" \
@@ -61,10 +73,11 @@ swiftc -O -parse-as-library -target arm64-apple-macosx26.0 "${ROOT_DIR}/app/MacF
 
 xattr -cr "${STAGE_BUNDLE}"
 codesign --force --sign - "${STAGE_BUNDLE}/Contents/Frameworks/libmacframe.1.0.0.dylib"
-codesign --force --sign - "${STAGE_BUNDLE}/Contents/Resources/dist/libmacframe.dylib"
-if [[ -f "${STAGE_BUNDLE}/Contents/Resources/dist/libavfilter.12.dylib" ]]; then
-    codesign --force --sign - "${STAGE_BUNDLE}/Contents/Resources/dist/libavfilter.12.dylib"
-fi
+for dylib in "${STAGE_BUNDLE}/Contents/Resources/dist"/*.dylib; do
+    if [[ -f "${dylib}" ]]; then
+        codesign --force --sign - "${dylib}"
+    fi
+done
 codesign --force --sign - "${STAGE_BUNDLE}"
 
 cp -R "${STAGE_BUNDLE}" "${APP_BUNDLE}"

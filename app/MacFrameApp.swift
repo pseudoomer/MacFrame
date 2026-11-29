@@ -70,6 +70,53 @@ enum MainTab: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+enum ClientID: String, CaseIterable, Identifiable {
+    case iina     = "iina"
+    case mpv      = "mpv"
+    case vlc      = "vlc"
+    case jellyfin = "jellyfin"
+    case plex     = "plex"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .iina:     return "IINA"
+        case .mpv:      return "mpv"
+        case .vlc:      return "VLC"
+        case .jellyfin: return "Jellyfin Media Player"
+        case .plex:     return "Plex Desktop"
+        }
+    }
+
+    var iconName: String {
+        switch self {
+        case .iina:     return "play.rectangle.fill"
+        case .mpv:      return "terminal.fill"
+        case .vlc:      return "film.stack"
+        case .jellyfin: return "tv.inset.filled"
+        case .plex:     return "play.square.stack.fill"
+        }
+    }
+
+    var defaultPath: String {
+        switch self {
+        case .iina:     return "/Applications/IINA.app"
+        case .mpv:      return "/opt/homebrew/bin/mpv"
+        case .vlc:      return "/Applications/VLC.app"
+        case .jellyfin: return "/Applications/Jellyfin Media Player.app"
+        case .plex:     return "/Applications/Plex.app"
+        }
+    }
+}
+
+struct ClientStatus: Identifiable, Equatable {
+    let id: ClientID
+    var present: Bool
+    var injected: Bool
+    var path: String
+}
+
 struct L10n {
     let lang: AppLanguage
 
@@ -908,23 +955,84 @@ struct L10n {
         }
     }
 
-    // IINA Section & Actions
-    var secIina: String {
+    // Multi-Client Integration Section & Actions
+    var secClients: String {
         switch lang {
-        case .zhHans: return "播放器集成 · IINA"
-        case .zhHant: return "播放器整合 · IINA"
-        case .ja:     return "プレーヤー連携 · IINA"
-        case .ko:     return "플레이어 연동 · IINA"
-        case .fr:     return "Intégration · IINA"
-        case .de:     return "Player-Integration · IINA"
-        case .es:     return "Integración · IINA"
-        default:      return "Player Integration · IINA"
+        case .zhHans: return "播放器集成 · 多客户端"
+        case .zhHant: return "播放器整合 · 多客戶端"
+        case .ja:     return "プレーヤー連携 · マルチクライアント"
+        case .ko:     return "플레이어 연동 · 멀티 클라이언트"
+        case .fr:     return "Intégration · Multi-lecteurs"
+        case .de:     return "Player-Integration · Multi-Client"
+        case .es:     return "Integración · Multicliente"
+        default:      return "Player Integration · Multi-Client"
         }
     }
+    var btnInjectShort: String {
+        switch lang {
+        case .zhHans: return "注入"
+        case .zhHant: return "注入"
+        case .ja:     return "注入"
+        case .ko:     return "주입"
+        case .fr:     return "Injecter"
+        case .de:     return "Injizieren"
+        case .es:     return "Inyectar"
+        default:      return "Inject"
+        }
+    }
+    var btnRestoreShort: String {
+        switch lang {
+        case .zhHans: return "还原"
+        case .zhHant: return "還原"
+        case .ja:     return "復元"
+        case .ko:     return "복원"
+        case .fr:     return "Restaurer"
+        case .de:     return "Wiederherstellen"
+        case .es:     return "Restaurar"
+        default:      return "Restore"
+        }
+    }
+    var btnChoosePathTip: String {
+        switch lang {
+        case .zhHans: return "自定义播放器安装路径..."
+        case .zhHant: return "自訂播放器安裝路徑..."
+        case .ja:     return "プレーヤーのパスを選択..."
+        case .ko:     return "플레이어 경로 선택..."
+        case .fr:     return "Choisir l'emplacement du lecteur..."
+        case .de:     return "Player-Pfad auswählen..."
+        case .es:     return "Elegir ruta del reproductor..."
+        default:      return "Choose custom player path..."
+        }
+    }
+    var btnLaunchClientTip: String {
+        switch lang {
+        case .zhHans: return "启动该播放器"
+        case .zhHant: return "啟動該播放器"
+        case .ja:     return "このプレーヤーを起動"
+        case .ko:     return "플레이어 실행"
+        case .fr:     return "Lancer ce lecteur"
+        case .de:     return "Diesen Player starten"
+        case .es:     return "Abrir reproductor"
+        default:      return "Launch player"
+        }
+    }
+    var clientsReadyWord: String {
+        switch lang {
+        case .zhHans: return "个客户端已就绪"
+        case .zhHant: return "個客戶端已就緒"
+        case .ja:     return "クライアント準備完了"
+        case .ko:     return "개 클라이언트 준비됨"
+        case .fr:     return "lecteurs prêts"
+        case .de:     return "Clients bereit"
+        case .es:     return "clientes listos"
+        default:      return "clients ready"
+        }
+    }
+    var secIina: String { secClients }
     var iinaInjected: String {
         switch lang {
-        case .zhHans: return "已注入引擎"
-        case .zhHant: return "已注入引擎"
+        case .zhHans: return "已注入"
+        case .zhHant: return "已注入"
         case .ja:     return "注入済み"
         case .ko:     return "주입됨"
         case .fr:     return "Injecté"
@@ -947,14 +1055,14 @@ struct L10n {
     }
     var iinaMissing: String {
         switch lang {
-        case .zhHans: return "未检测到"
-        case .zhHant: return "未檢測到"
-        case .ja:     return "未検出"
+        case .zhHans: return "未安装"
+        case .zhHant: return "未安裝"
+        case .ja:     return "未インストール"
         case .ko:     return "미설치"
-        case .fr:     return "Introuvable"
+        case .fr:     return "Non installé"
         case .de:     return "Fehlt"
-        case .es:     return "No encontrado"
-        default:      return "Not Found"
+        case .es:     return "No instalado"
+        default:      return "Not Installed"
         }
     }
     var autoGuardToggle: String {
@@ -1089,30 +1197,32 @@ struct L10n {
         default:      return "Working..."
         }
     }
-    var statusInjectedOk: String {
+    func statusClientInjected(_ name: String) -> String {
         switch lang {
-        case .zhHans: return "已成功注入 IINA，打开视频即可自动补帧"
-        case .zhHant: return "已成功注入 IINA，打開影片即可自動補幀"
-        case .ja:     return "IINA への注入が完了しました"
-        case .ko:     return "IINA 주입이 완료되었습니다"
-        case .fr:     return "Moteur injecté dans IINA avec succès"
-        case .de:     return "Engine erfolgreich in IINA injiziert"
-        case .es:     return "Motor inyectado en IINA correctamente"
-        default:      return "Injected into IINA successfully"
+        case .zhHans: return "已成功注入 \(name)，打开视频即可自动补帧"
+        case .zhHant: return "已成功注入 \(name)，打開影片即可自動補幀"
+        case .ja:     return "\(name) への注入が完了しました"
+        case .ko:     return "\(name) 주입이 완료되었습니다"
+        case .fr:     return "Moteur injecté dans \(name) avec succès"
+        case .de:     return "Engine erfolgreich in \(name) injiziert"
+        case .es:     return "Motor inyectado en \(name) correctamente"
+        default:      return "Injected into \(name) successfully"
         }
     }
-    var statusRestoredOk: String {
+    func statusClientRestored(_ name: String) -> String {
         switch lang {
-        case .zhHans: return "已无损还原原版 IINA 与原始签名"
-        case .zhHant: return "已無損還原原版 IINA 與原始簽名"
-        case .ja:     return "純正状態の IINA に復元しました"
-        case .ko:     return "순정 IINA 상태로 복원되었습니다"
-        case .fr:     return "IINA restauré dans son état d'origine"
-        case .de:     return "Original-IINA erfolgreich wiederhergestellt"
-        case .es:     return "IINA restaurado a su estado original"
-        default:      return "Original signed IINA restored"
+        case .zhHans: return "已无损还原原版 \(name) 与原始签名"
+        case .zhHant: return "已無損還原原版 \(name) 與原始簽名"
+        case .ja:     return "純正状態の \(name) に復元しました"
+        case .ko:     return "순정 \(name) 상태로 복원되었습니다"
+        case .fr:     return "\(name) restauré dans son état d'origine"
+        case .de:     return "Original-\(name) erfolgreich wiederhergestellt"
+        case .es:     return "\(name) restaurado a su estado original"
+        default:      return "Original signed \(name) restored"
         }
     }
+    var statusInjectedOk: String { statusClientInjected("IINA") }
+    var statusRestoredOk: String { statusClientRestored("IINA") }
     var errScriptMissing: String {
         switch lang {
         case .zhHans: return "未找到内置安装脚本，请重新下载完整安装包"
@@ -1367,10 +1477,14 @@ final class MacFrameViewModel: ObservableObject {
     @Published var hotkeyModifiers: UInt32 = UInt32(optionKey | shiftKey)
     @Published var isRecordingHotkey: Bool = false
 
-    // IINA Integration Management
+    // Multi-Client Integration Management
     @Published var targetIinaPath: String = "/Applications/IINA.app"
     @Published var isEngineInstalledInTarget: Bool = false
     @Published var isTargetIinaPresent: Bool = true
+    @Published var clients: [ClientStatus] = ClientID.allCases.map {
+        ClientStatus(id: $0, present: false, injected: false, path: $0.defaultPath)
+    }
+    @Published var busyClient: ClientID? = nil
     @Published var autoInjectOnUpdate: Bool = true
     @Published var isRunningInstaller: Bool = false
     @Published var statusLogMessage: String = ""
@@ -1416,6 +1530,7 @@ final class MacFrameViewModel: ObservableObject {
 
         if startRuntime {
             refreshLaunchAtLoginStatus()
+            refreshClientsStatus()
             hotkeyManager.onTrigger = { [weak self] in
                 self?.toggleEnabledViaHotkey()
             }
@@ -1643,8 +1758,9 @@ final class MacFrameViewModel: ObservableObject {
         }
 
         pollCounter += 1
-        if pollCounter % 15 == 0 {
+        if pollCounter % 20 == 0 {
             refreshIinaInstallStatus()
+            refreshClientsStatus()
             ensureInjectedIfNeeded()
         }
     }
@@ -1674,6 +1790,156 @@ final class MacFrameViewModel: ObservableObject {
             didAttemptAutoInject = true
             runInstaller(install: true, isAuto: true)
         }
+    }
+
+    private func clientsScriptPath() -> String? {
+        let rel = "/installer/macframe-clients.sh"
+        let fm = FileManager.default
+        if let resPath = Bundle.main.resourcePath, fm.fileExists(atPath: resPath + rel) {
+            return resPath + rel
+        }
+        let bundlePath = Bundle.main.bundlePath
+        let parent1 = (bundlePath as NSString).deletingLastPathComponent
+        let parent2 = (parent1 as NSString).deletingLastPathComponent
+        for dir in [parent2, parent1, fm.currentDirectoryPath] {
+            if fm.fileExists(atPath: dir + rel) {
+                return dir + rel
+            }
+        }
+        return nil
+    }
+
+    func refreshClientsStatus() {
+        guard let script = clientsScriptPath() else { return }
+        Task.detached {
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/bin/bash")
+            proc.arguments = [script, "status"]
+            let pipe = Pipe()
+            proc.standardOutput = pipe
+            proc.standardError = FileHandle.nullDevice
+            do {
+                try proc.run()
+                proc.waitUntilExit()
+                let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                let out = String(data: data, encoding: .utf8) ?? ""
+                var parsed: [ClientStatus] = []
+                for line in out.split(separator: "\n") {
+                    let cols = line.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+                    if cols.count >= 4, let cid = ClientID(rawValue: cols[0]) {
+                        parsed.append(ClientStatus(
+                            id: cid,
+                            present: cols[1] == "1",
+                            injected: cols[2] == "1",
+                            path: cols[3]
+                        ))
+                    }
+                }
+                if !parsed.isEmpty {
+                    let finalParsed = parsed
+                    await MainActor.run {
+                        self.clients = finalParsed
+                        if let iina = finalParsed.first(where: { $0.id == .iina }) {
+                            self.targetIinaPath = iina.path
+                            self.isTargetIinaPresent = iina.present
+                            self.isEngineInstalledInTarget = iina.injected
+                        }
+                    }
+                }
+            } catch {}
+        }
+    }
+
+    func runClientAction(client: ClientID, install: Bool) {
+        if isRunningInstaller { return }
+        if client == .iina {
+            runInstaller(install: install)
+            return
+        }
+        guard let script = clientsScriptPath() else {
+            statusLogIsError = true
+            statusLogMessage = t.errScriptMissing
+            return
+        }
+        isRunningInstaller = true
+        busyClient = client
+        statusLogIsError = false
+        statusLogMessage = ""
+
+        let sub = install ? "install" : "uninstall"
+        let customPath = clients.first(where: { $0.id == client })?.path ?? ""
+        Task.detached {
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/bin/bash")
+            var args = [script, sub, client.rawValue]
+            if !customPath.isEmpty {
+                args.append(customPath)
+            }
+            proc.arguments = args
+            let pipe = Pipe()
+            proc.standardOutput = pipe
+            proc.standardError = pipe
+            var output = ""
+            do {
+                try proc.run()
+                proc.waitUntilExit()
+                let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                output = String(data: data, encoding: .utf8) ?? ""
+            } catch {
+                output = error.localizedDescription
+            }
+            let code = proc.terminationStatus
+            let lines = output
+                .split(separator: "\n")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
+            let errorSummary = lines.last(where: { $0.contains("[ERROR]") || $0.contains("[FAIL]") })
+                ?? lines.last
+                ?? "exit code \(code)"
+            await MainActor.run {
+                self.isRunningInstaller = false
+                self.busyClient = nil
+                self.refreshClientsStatus()
+                if code == 0 {
+                    self.statusLogIsError = false
+                    self.statusLogMessage = install
+                        ? self.t.statusClientInjected(client.displayName)
+                        : self.t.statusClientRestored(client.displayName)
+                } else {
+                    self.statusLogIsError = true
+                    self.statusLogMessage = String(errorSummary.prefix(140))
+                }
+            }
+        }
+    }
+
+    func chooseClientPath(client: ClientID) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.treatsFilePackagesAsDirectories = false
+        if panel.runModal() == .OK, let url = panel.url {
+            let chosen = url.path
+            if client == .iina {
+                targetIinaPath = chosen
+            }
+            if let script = clientsScriptPath() {
+                let proc = Process()
+                proc.executableURL = URL(fileURLWithPath: "/bin/bash")
+                proc.arguments = [script, "set-path", client.rawValue, chosen]
+                try? proc.run()
+                proc.waitUntilExit()
+            }
+            refreshIinaInstallStatus()
+            refreshClientsStatus()
+        }
+    }
+
+    func launchClient(_ status: ClientStatus) {
+        guard status.path.hasSuffix(".app") else { return }
+        let url = URL(fileURLWithPath: status.path)
+        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
     }
 
     func refreshIinaInstallStatus() {
@@ -1720,6 +1986,7 @@ final class MacFrameViewModel: ObservableObject {
             return
         }
         isRunningInstaller = true
+        busyClient = .iina
         statusLogIsError = false
         statusLogMessage = ""
         if !isAuto {
@@ -1763,8 +2030,16 @@ final class MacFrameViewModel: ObservableObject {
                 ?? "exit code \(code)"
             await MainActor.run {
                 self.isRunningInstaller = false
+                self.busyClient = nil
                 self.refreshIinaInstallStatus()
+                self.refreshClientsStatus()
                 if code == 0 {
+                    if let script = self.clientsScriptPath() {
+                        let p = Process()
+                        p.executableURL = URL(fileURLWithPath: "/bin/bash")
+                        p.arguments = [script, "set-auto", "iina", install ? "1" : "0"]
+                        try? p.run()
+                    }
                     self.statusLogIsError = false
                     self.statusLogMessage = install ? self.t.statusInjectedOk : self.t.statusRestoredOk
                 } else {
@@ -2176,7 +2451,8 @@ struct MenuBarDashboardView: View {
             return "\(t.stateOff) · \(vm.formattedHotkey)"
         }
         if vm.isPlaybackActive {
-            return String(format: "%.0f→%.0f fps · %.1fms", vm.sourceFps, vm.outputFps, vm.gpuTimeAvgMs)
+            let prefix = vm.activeClient.isEmpty ? "" : "\(vm.activeClient) · "
+            return prefix + String(format: "%.0f→%.0f fps · %.1fms", vm.sourceFps, vm.outputFps, vm.gpuTimeAvgMs)
         }
         return "\(t.stateStandby) · \(Int(vm.maxFpsCap)) fps"
     }
@@ -2284,7 +2560,7 @@ struct ControlCenterView: View {
                     !vm.enabled
                         ? t.headerSubOff
                         : (vm.isPlaybackActive
-                            ? String(format: "%d×%d · %.1f → %.1f fps", vm.videoWidth, vm.videoHeight, vm.sourceFps, vm.outputFps)
+                            ? ((vm.activeClient.isEmpty ? "" : "\(vm.activeClient) · ") + String(format: "%d×%d · %.1f → %.1f fps", vm.videoWidth, vm.videoHeight, vm.sourceFps, vm.outputFps))
                             : "\(t.idleSub) · \(Int(vm.maxFpsCap)) fps")
                 )
                 .font(.system(size: 11.5))
@@ -2426,10 +2702,13 @@ struct ControlCenterView: View {
                 value: vm.isPlaybackActive ? "Q\(vm.currentTier)" : "Q\(Int(round(vm.quality * 3) + 1))",
                 sub: vm.isPlaybackActive ? String(format: "%@ %.0f%%", t.confidenceWord, vm.meanConfidence * 100) : "100%"
             )
+            let readyCount = vm.clients.filter { $0.injected }.count
             metricCard(
                 title: t.metricGuards,
                 value: vm.isPlaybackActive ? "\(vm.sceneCuts) / \(vm.dedupDrops)" : "0 / 0",
-                sub: vm.isEngineInstalledInTarget ? "IINA · \(t.iinaInjected)" : "IINA · \(t.iinaNative)"
+                sub: !vm.activeClient.isEmpty
+                    ? "\(vm.activeClient) · \(t.iinaInjected)"
+                    : (readyCount > 0 ? "\(readyCount)/\(vm.clients.count) \(t.clientsReadyWord)" : (vm.isEngineInstalledInTarget ? "IINA · \(t.iinaInjected)" : "IINA · \(t.iinaNative)"))
             )
         }
     }
@@ -2984,26 +3263,23 @@ struct ControlCenterView: View {
     }
 
     private func iinaSection(t: L10n) -> some View {
-        VStack(alignment: .leading, spacing: 11) {
+        let readyCount = vm.clients.filter { $0.injected }.count
+        return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 Circle()
-                    .fill(vm.isEngineInstalledInTarget ? MFTheme.activeDot : Color.secondary.opacity(0.45))
+                    .fill(readyCount > 0 ? MFTheme.activeDot : Color.secondary.opacity(0.45))
                     .frame(width: 7, height: 7)
-                Text(t.secIina)
+                Text(t.secClients)
                     .font(.system(size: 13, weight: .semibold))
                     .fixedSize()
-                Text(
-                    !vm.isTargetIinaPresent
-                        ? t.iinaMissing
-                        : (vm.isEngineInstalledInTarget ? t.iinaInjected : t.iinaNative)
-                )
-                .font(.system(size: 10.5, weight: .semibold))
-                .foregroundColor(vm.isEngineInstalledInTarget ? .primary : .secondary)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 2)
-                .background(MFTheme.pillIdleFill(colorScheme))
-                .clipShape(Capsule())
-                .fixedSize()
+                Text("\(readyCount)/\(vm.clients.count)")
+                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                    .foregroundColor(readyCount > 0 ? .primary : .secondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(MFTheme.pillIdleFill(colorScheme))
+                    .clipShape(Capsule())
+                    .fixedSize()
 
                 Spacer()
 
@@ -3026,55 +3302,10 @@ struct ControlCenterView: View {
 
             Divider().opacity(0.45)
 
-            HStack(spacing: 8) {
-                Button {
-                    vm.runInstaller(install: true)
-                } label: {
-                    Text(t.btnInject)
-                        .font(.system(size: 12, weight: .semibold))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 5)
-                        .background(MFTheme.pillActiveFill(colorScheme))
-                        .foregroundColor(MFTheme.pillActiveText(colorScheme))
-                        .cornerRadius(6)
+            VStack(spacing: 6) {
+                ForEach(vm.clients) { client in
+                    clientRow(client: client, t: t)
                 }
-                .buttonStyle(.plain)
-                .disabled(vm.isRunningInstaller || !vm.isTargetIinaPresent)
-                .opacity((vm.isRunningInstaller || !vm.isTargetIinaPresent) ? 0.45 : 1.0)
-                .fastTip(t.btnInjectTip, space: "main", vm: vm)
-
-                Button(t.btnRestore) {
-                    vm.runInstaller(install: false)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.regular)
-                .disabled(vm.isRunningInstaller || !vm.isTargetIinaPresent)
-                .fixedSize()
-                .fastTip(t.btnRestoreTip, space: "main", vm: vm)
-
-                if vm.isRunningInstaller {
-                    HStack(spacing: 6) {
-                        ProgressView()
-                            .controlSize(.small)
-                        Text(t.statusWorking)
-                            .font(.system(size: 11))
-                            .foregroundColor(.secondary)
-                            .fixedSize()
-                    }
-                }
-
-                Spacer()
-
-                Button {
-                    vm.launchTargetIina()
-                } label: {
-                    Label(t.btnOpenIina, systemImage: "play.tv")
-                        .fixedSize()
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.regular)
-                .disabled(!vm.isTargetIinaPresent)
-                .fastTip(t.btnOpenIina, space: "main", vm: vm)
             }
 
             if !vm.statusLogMessage.isEmpty {
@@ -3092,6 +3323,120 @@ struct ControlCenterView: View {
         }
         .padding(14)
         .cardSurface(cornerRadius: 12)
+    }
+
+    private func clientRow(client: ClientStatus, t: L10n) -> some View {
+        let isBusy = (vm.busyClient == client.id)
+        let dotColor: Color = !client.present
+            ? Color.secondary.opacity(0.28)
+            : (client.injected ? MFTheme.activeDot : Color.secondary.opacity(0.55))
+        let badgeText: String = !client.present
+            ? t.iinaMissing
+            : (client.injected ? t.iinaInjected : t.iinaNative)
+
+        return HStack(spacing: 8) {
+            Circle()
+                .fill(dotColor)
+                .frame(width: 6, height: 6)
+
+            Image(systemName: client.id.iconName)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundColor(client.present ? .primary : .secondary)
+                .frame(width: 16)
+
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 6) {
+                    Text(client.id.displayName)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(client.present ? .primary : .secondary)
+                        .fixedSize()
+                    Text(badgeText)
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundColor(client.injected ? .primary : .secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
+                        .background(MFTheme.pillIdleFill(colorScheme))
+                        .clipShape(Capsule())
+                        .fixedSize()
+                }
+                Text(client.path)
+                    .font(.system(size: 9.5, design: .monospaced))
+                    .foregroundColor(.secondary.opacity(0.8))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+
+            Spacer(minLength: 4)
+
+            if isBusy {
+                ProgressView()
+                    .controlSize(.small)
+            }
+
+            Button {
+                vm.chooseClientPath(client: client.id)
+            } label: {
+                Image(systemName: "folder")
+                    .font(.system(size: 11))
+                    .frame(width: 24, height: 22)
+                    .background(MFTheme.pillIdleFill(colorScheme))
+                    .cornerRadius(5)
+            }
+            .buttonStyle(.plain)
+            .disabled(vm.isRunningInstaller)
+            .fastTip(t.btnChoosePathTip, space: "main", vm: vm)
+
+            if client.path.hasSuffix(".app") {
+                Button {
+                    vm.launchClient(client)
+                } label: {
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 9.5))
+                        .frame(width: 24, height: 22)
+                        .background(MFTheme.pillIdleFill(colorScheme))
+                        .cornerRadius(5)
+                }
+                .buttonStyle(.plain)
+                .disabled(!client.present)
+                .opacity(client.present ? 1.0 : 0.4)
+                .fastTip(t.btnLaunchClientTip, space: "main", vm: vm)
+            }
+
+            if client.injected {
+                Button {
+                    vm.runClientAction(client: client.id, install: false)
+                } label: {
+                    Text(t.btnRestoreShort)
+                        .font(.system(size: 11, weight: .medium))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(MFTheme.pillIdleFill(colorScheme))
+                        .foregroundColor(.primary)
+                        .cornerRadius(5)
+                }
+                .buttonStyle(.plain)
+                .disabled(vm.isRunningInstaller || !client.present)
+                .opacity((vm.isRunningInstaller || !client.present) ? 0.45 : 1.0)
+            } else {
+                Button {
+                    vm.runClientAction(client: client.id, install: true)
+                } label: {
+                    Text(t.btnInjectShort)
+                        .font(.system(size: 11, weight: .semibold))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(MFTheme.pillActiveFill(colorScheme))
+                        .foregroundColor(MFTheme.pillActiveText(colorScheme))
+                        .cornerRadius(5)
+                }
+                .buttonStyle(.plain)
+                .disabled(vm.isRunningInstaller || !client.present)
+                .opacity((vm.isRunningInstaller || !client.present) ? 0.45 : 1.0)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 8).fill(MFTheme.innerCardFill(colorScheme)))
     }
 }
 
@@ -3152,7 +3497,15 @@ func dumpUISnapshots(to dir: String) {
     vm.sceneCuts = 5
     vm.dedupDrops = 18
     vm.isHdr = 1
+    vm.activeClient = "IINA"
     vm.isEngineInstalledInTarget = true
+    vm.clients = [
+        ClientStatus(id: .iina,     present: true,  injected: true,  path: "/Applications/IINA.app"),
+        ClientStatus(id: .mpv,      present: true,  injected: true,  path: "/opt/homebrew/bin/mpv"),
+        ClientStatus(id: .vlc,      present: true,  injected: true,  path: "/Applications/VLC.app"),
+        ClientStatus(id: .jellyfin, present: true,  injected: false, path: "/Applications/Jellyfin Media Player.app"),
+        ClientStatus(id: .plex,     present: false, injected: false, path: "/Applications/Plex.app"),
+    ]
 
     let testLangs: [AppLanguage] = [.zhHans, .zhHant, .en, .ja, .ko, .fr, .de, .es]
     for lang in testLangs {

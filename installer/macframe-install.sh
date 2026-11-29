@@ -174,12 +174,11 @@ if [[ -n "${APP_SRC}" ]]; then
         cp -R "${APP_SRC}" "${INSTALLED_APP}"
         xattr -cr "${INSTALLED_APP}" 2>/dev/null || true
         codesign --force --sign - "${INSTALLED_APP}/Contents/Frameworks/libmacframe.1.0.0.dylib"
-        if [[ -f "${INSTALLED_APP}/Contents/Resources/dist/libmacframe.dylib" ]]; then
-            codesign --force --sign - "${INSTALLED_APP}/Contents/Resources/dist/libmacframe.dylib"
-        fi
-        if [[ -f "${INSTALLED_APP}/Contents/Resources/dist/libavfilter.12.dylib" ]]; then
-            codesign --force --sign - "${INSTALLED_APP}/Contents/Resources/dist/libavfilter.12.dylib"
-        fi
+        for dylib in "${INSTALLED_APP}/Contents/Resources/dist"/*.dylib; do
+            if [[ -f "${dylib}" ]]; then
+                codesign --force --sign - "${dylib}"
+            fi
+        done
         codesign --force --sign - "${INSTALLED_APP}"
         echo "  [OK] Installed standalone control app to ${INSTALLED_APP}"
     fi

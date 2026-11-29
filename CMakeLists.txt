@@ -19,6 +19,7 @@ find_library(VIDEOTOOLBOX_FW VideoToolbox REQUIRED)
 find_library(AVFOUNDATION_FW AVFoundation REQUIRED)
 find_library(IOSURFACE_FW IOSurface REQUIRED)
 find_library(OPENGL_FW OpenGL REQUIRED)
+find_library(COREGRAPHICS_FW CoreGraphics REQUIRED)
 
 # 1. Core Engine Shared Library: libmacframe.dylib
 add_library(macframe SHARED
@@ -94,3 +95,23 @@ target_link_libraries(mftests PRIVATE
     macframe
 )
 add_test(NAME MacFrameTests COMMAND mftests)
+
+# 5. Native VLC 3.0.x Video Filter Plugin: libmacframe_plugin.dylib
+add_library(macframe_vlc_plugin SHARED
+    vlc/macframe_vlc_plugin.c
+)
+set_target_properties(macframe_vlc_plugin PROPERTIES
+    OUTPUT_NAME "macframe_plugin"
+    PREFIX "lib"
+)
+target_include_directories(macframe_vlc_plugin PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/engine/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/vlc-3.0/include
+)
+target_link_libraries(macframe_vlc_plugin PRIVATE
+    ${COREVIDEO_FW}
+    ${COREGRAPHICS_FW}
+)
+target_link_options(macframe_vlc_plugin PRIVATE
+    "-Wl,-undefined,dynamic_lookup"
+)
