@@ -122,33 +122,73 @@ is_client_present() {
     esac
 }
 
+avfilter_has_macframe() {
+    local dylib="$1"
+    [[ -f "${dylib}" ]] || return 1
+    if xcode-select -p >/dev/null 2>&1; then
+        nm -arch arm64 "${dylib}" 2>/dev/null | grep -q "_ff_vf_macframe" && return 0
+    fi
+    LC_ALL=C grep -aFq "_ff_vf_macframe" "${dylib}" 2>/dev/null
+}
+
 is_client_injected() {
     local client="$1"
     local path="$2"
     case "${client}" in
         iina)
-            [[ -f "${path}/Contents/Frameworks/libmacframe.dylib" ]]
+            [[ -f "${path}/Contents/Frameworks/libmacframe.dylib" ]] || return 1
+            local avf
+            for avf in "${path}/Contents/Frameworks/libavfilter"*.dylib; do
+                if [[ -f "${avf}" ]] && avfilter_has_macframe "${avf}"; then
+                    return 0
+                fi
+            done
+            return 1
             ;;
         mpv)
-            local info lib_dir
+            local info avf_real lib_dir
             info="$(mpv_avfilter_info "${path}" 2>/dev/null || true)"
             [[ -n "${info}" ]] || return 1
+            avf_real="$(echo "${info}" | cut -f2)"
             lib_dir="$(echo "${info}" | cut -f3)"
-            [[ -f "${lib_dir}/libmacframe.dylib" && -f "${HOME}/.config/mpv/scripts/macframe.lua" ]]
+            [[ -f "${lib_dir}/libmacframe.dylib" && -f "${HOME}/.config/mpv/scripts/macframe.lua" ]] && \
+                avfilter_has_macframe "${avf_real}"
             ;;
         vlc)
             [[ -f "${path}/Contents/MacOS/plugins/libmacframe_plugin.dylib" && -f "${path}/Contents/MacOS/lib/libmacframe.dylib" ]]
             ;;
         jellyfin)
-            [[ -f "${path}/Contents/Frameworks/libmacframe.dylib" ]]
+            [[ -f "${path}/Contents/Frameworks/libmacframe.dylib" ]] && \
+                avfilter_has_macframe "${path}/Contents/Frameworks/libavfilter.10.dylib"
             ;;
         plex)
-            [[ -f "${path}/Contents/Frameworks/libmacframe.dylib" && -f "${path}/Contents/Frameworks/libavfilter.8.macframe.dylib" ]]
+            [[ -f "${path}/Contents/Frameworks/libmacframe.dylib" && -f "${path}/Contents/Frameworks/libavfilter.8.macframe.dylib" ]] && \
+                avfilter_has_macframe "${path}/Contents/Frameworks/libavfilter.8.macframe.dylib"
             ;;
         *)
             return 1
             ;;
     esac
+}
+
+verify_backup_sha256() {
+    local bak_dir="$1"
+    [[ -f "${bak_dir}/sha256.txt" ]] || return 0
+    local expected recorded target actual
+    expected="$(awk 'NR==1 {print $1}' "${bak_dir}/sha256.txt")"
+    recorded="$(awk 'NR==1 {sub(/^[^ ]+[ *]+/, ""); print}' "${bak_dir}/sha256.txt")"
+    target="${recorded}"
+    if [[ ! -f "${target}" && -n "${recorded}" ]]; then
+        target="${bak_dir}/$(basename "${recorded}")"
+    fi
+    if [[ -n "${expected}" && -f "${target}" ]]; then
+        actual="$(shasum -a 256 "${target}" | awk '{print $1}')"
+        if [[ "${actual}" != "${expected}" ]]; then
+            echo "[ERROR] Backup SHA-256 mismatch for ${target}" >&2
+            return 1
+        fi
+    fi
+    return 0
 }
 
 extract_entitlements() {
@@ -213,16 +253,14 @@ install_mpv() {
     local bak="${BACKUP_ROOT}/mpv"
     mkdir -p "${bak}"
     if [[ ! -f "${bak}/libavfilter.orig" ]]; then
-        if ! nm -gU "${avf_real}" 2>/dev/null | grep -q "_ff_vf_macframe"; then
+        if ! avfilter_has_macframe "${avf_real}"; then
             cp -p "${avf_real}" "${bak}/libavfilter.orig"
             shasum -a 256 "${bak}/libavfilter.orig" > "${bak}/sha256.txt"
             echo "${avf_real}" > "${bak}/avf_real_path.txt"
             otool -D "${avf_real}" | tail -n 1 > "${bak}/orig_id.txt"
-        elif [[ -f "/tmp/libavfilter.12.1.102.dylib.orig" ]]; then
-            cp -p "/tmp/libavfilter.12.1.102.dylib.orig" "${bak}/libavfilter.orig"
-            shasum -a 256 "${bak}/libavfilter.orig" > "${bak}/sha256.txt"
-            echo "${avf_real}" > "${bak}/avf_real_path.txt"
-            otool -D "${bak}/libavfilter.orig" | tail -n 1 > "${bak}/orig_id.txt"
+        else
+            echo "[ERROR] Original non-injected libavfilter not found and no backup exists at ${bak}/libavfilter.orig" >&2
+            exit 1
         fi
     fi
 
@@ -263,6 +301,7 @@ uninstall_mpv() {
         avf_real="$(echo "${info}" | cut -f2)"
     fi
     if [[ -n "${avf_real}" && -f "${bak}/libavfilter.orig" ]]; then
+        verify_backup_sha256 "${bak}" || exit 1
         local lib_dir
         lib_dir="$(dirname "${avf_real}")"
         cp -pf "${bak}/libavfilter.orig" "${avf_real}"
@@ -400,16 +439,10 @@ install_jellyfin() {
     local bak="${BACKUP_ROOT}/jellyfin/${ver}"
     mkdir -p "${bak}"
     if [[ ! -f "${bak}/libavfilter.10.dylib.orig" ]]; then
-        if [[ -f "/tmp/jf_backup/libavfilter.10.dylib" ]]; then
-            cp -p "/tmp/jf_backup/libavfilter.10.dylib" "${bak}/libavfilter.10.dylib.orig"
-            cp -Rp "/tmp/jf_backup/_CodeSignature" "${bak}/_CodeSignature.orig"
-            cp -p "/tmp/jf_ent.plist" "${bak}/entitlements.plist"
-        else
-            cp -p "${fw}/libavfilter.10.dylib" "${bak}/libavfilter.10.dylib.orig"
-            cp -p "${path}/Contents/MacOS/Jellyfin Media Player" "${bak}/Jellyfin Media Player.orig"
-            cp -Rp "${path}/Contents/_CodeSignature" "${bak}/_CodeSignature.orig"
-            extract_entitlements "${path}" "${bak}/entitlements.plist" || true
-        fi
+        cp -p "${fw}/libavfilter.10.dylib" "${bak}/libavfilter.10.dylib.orig"
+        cp -p "${path}/Contents/MacOS/Jellyfin Media Player" "${bak}/Jellyfin Media Player.orig"
+        cp -Rp "${path}/Contents/_CodeSignature" "${bak}/_CodeSignature.orig"
+        extract_entitlements "${path}" "${bak}/entitlements.plist" || true
         shasum -a 256 "${bak}/libavfilter.10.dylib.orig" > "${bak}/sha256.txt"
     fi
 
@@ -440,6 +473,7 @@ uninstall_jellyfin() {
         echo "[ERROR] Backup not found at ${bak}/libavfilter.10.dylib.orig"
         exit 1
     fi
+    verify_backup_sha256 "${bak}" || exit 1
     cp -pf "${bak}/libavfilter.10.dylib.orig" "${fw}/libavfilter.10.dylib"
     if [[ -f "${bak}/Jellyfin Media Player.orig" ]]; then
         cp -pf "${bak}/Jellyfin Media Player.orig" "${path}/Contents/MacOS/Jellyfin Media Player"
@@ -510,6 +544,7 @@ uninstall_plex() {
         echo "[ERROR] Backup not found at ${bak}/libmpv.2.dylib.orig"
         exit 1
     fi
+    verify_backup_sha256 "${bak}" || exit 1
     cp -pf "${bak}/libmpv.2.dylib.orig" "${fw}/libmpv.2.dylib"
     if [[ -f "${bak}/Plex.orig" ]]; then
         cp -pf "${bak}/Plex.orig" "${path}/Contents/MacOS/Plex"
@@ -679,6 +714,22 @@ case "${cmd}" in
     uninstall)
         client="${1:?client required}"
         custom_path="${2:-}"
+        if [[ "${client}" == "all" ]]; then
+            for c in iina mpv vlc jellyfin plex; do
+                p="$(resolve_client_path "${c}" 2>/dev/null || true)"
+                if [[ -n "${p}" ]] && is_client_present "${c}" "${p}" && is_client_injected "${c}" "${p}"; then
+                    set_auto_client "${c}" "0"
+                    case "${c}" in
+                        iina)     uninstall_iina "${p}" ;;
+                        mpv)      uninstall_mpv "${p}" ;;
+                        vlc)      uninstall_vlc "${p}" ;;
+                        jellyfin) uninstall_jellyfin "${p}" ;;
+                        plex)     uninstall_plex "${p}" ;;
+                    esac
+                fi
+            done
+            exit 0
+        fi
         path="$(resolve_client_path "${client}" "${custom_path}")"
         if ! is_client_present "${client}" "${path}"; then
             echo "[ERROR] ${client} not found at: ${path}"

@@ -60,7 +60,7 @@ void Governor::record_gpu_time_ms(double ms, bool is_batched) {
     }
     avg_ms_ = sum / static_cast<double>(count_);
     std::sort(sorted.begin(), sorted.end());
-    size_t idx99 = static_cast<size_t>(std::floor(0.98 * static_cast<double>(count_ - 1)));
+    size_t idx99 = count_ > 0 ? static_cast<size_t>(std::ceil(0.99 * static_cast<double>(count_))) - 1 : 0;
     p99_ms_ = sorted[idx99];
 
     if (!adaptive_) return;

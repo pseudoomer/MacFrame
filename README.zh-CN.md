@@ -8,7 +8,7 @@
 
 <p align="center">
   <img src="./docs/images/ui-main-zh.png" width="63%" alt="MacFrame 实时补帧控制中心" />
-  <img src="./docs/images/ui-dashboard.png" width="32%" alt="MacFrame 菜单栏精简面板" />
+  <img src="./docs/images/ui-dashboard-zh.png" width="32%" alt="MacFrame 菜单栏精简面板" />
 </p>
 
 <p align="center">
@@ -23,7 +23,7 @@
 | 模块 | 能力说明 |
 |---|---|
 | **多客户端实时补帧** | 一键注入并无损还原 **IINA**、**mpv**、**VLC**、**Jellyfin Media Player**、**Plex Desktop**，支持自定义客户端路径与更新后自动重注入。 |
-| **静默菜单栏与开机自启** | 支持 `SMAppService` 开机静默自启；关闭主窗口自动隐藏 Dock 图标常驻后台；左键打开精简菜单栏面板，右键菜单一键退出。 |
+| **静默菜单栏与开机自启** | 支持 `SMAppService` 开机静默自启；关闭主窗口自动隐藏 Dock 图标常驻后台；左键打开精简菜单栏面板（`268pt`），右键菜单一键退出。 |
 | **全局快捷键** | 默认 **`⌥⇧F`** 随时开关实时补帧（支持在设置中自定义任意快捷键）。 |
 | **10-bit HDR 全链路透传** | 原生支持 `P010` 10-bit 硬件帧、`BT.2020 / PQ (ST 2084) / HLG`、`ST 2086` 主显示色域及 `MaxCLL / MaxFALL` 元数据无损透传。 |
 | **4 向 A/B 分屏测试** | 支持 **左原右补 / 右原左补 / 上原下补 / 下原上补** 实时 GPU 分屏对比与 10%–90% 分割线拖动（`ab_mode` / `ab_split`）。 |
@@ -60,7 +60,7 @@
     ```
 
 ### 3. 卸载与还原
-在 `MacFrame.app` 设置页点击对应客户端的 **「还原」**，或运行 `./installer/macframe-clients.sh uninstall <client>` / **`Uninstall MacFrame.command`**，即可按 SHA-256 校验恢复播放器原始二进制与签名。
+在 `MacFrame.app` 设置页点击对应客户端的 **「还原」**，或运行 `./installer/macframe-clients.sh uninstall <client|all>` / **`Uninstall MacFrame.command`**，即可按 SHA-256 校验恢复播放器原始二进制与签名。
 
 ---
 
@@ -71,7 +71,7 @@
 | **亚像素平移画质 (PSNR / SSIM)** | 44.79 dB / 0.9968 | 54.74 dB / 0.9990 | **56.48 dB / 0.9992** |
 | **遮挡与静止台标区域 (PSNR)** | 31.20 dB | 48.10 dB | **52.19+ dB** |
 | **10-bit P010 HDR10 透传 (PSNR)** | — | 62.04 dB | **63.29 dB** |
-| **24 → 120fps 实时合成速度** | >1000 fps | ~105 fps | **~468 fps（约 2.1–2.5 ms/帧）** |
+| **24 → 120fps 实时合成速度** | >1000 fps | ~73 fps | **~318 fps（约 3.16 ms/批）** |
 
 ---
 

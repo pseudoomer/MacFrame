@@ -326,12 +326,14 @@ static int cmd_synth() {
     return ok ? 0 : 1;
 }
 
+static NSArray<AVAssetTrack *> *sync_tracks(AVAsset *asset, AVMediaType mediaType);
+
 static std::vector<CVPixelBufferRef> decode_clip_frames(const char *path, int max_frames, double &out_fps) {
     std::vector<CVPixelBufferRef> frames;
     @autoreleasepool {
         NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path]];
         AVURLAsset *asset = [AVURLAsset URLAssetWithURL:url options:nil];
-        NSArray<AVAssetTrack *> *tracks = [asset tracksWithMediaType:AVMediaTypeVideo];
+        NSArray<AVAssetTrack *> *tracks = sync_tracks(asset, AVMediaTypeVideo);
         if (tracks.count == 0) return frames;
         AVAssetTrack *track = tracks[0];
         out_fps = track.nominalFrameRate > 0 ? track.nominalFrameRate : 60.0;
@@ -687,7 +689,39 @@ static int cmd_export(const ExportOptions &opt) {
         };
 
         bool used_prores_fallback = false;
+        bool src_is_8bit_sdr = false;
+        bool probed_src_pixfmt = false;
+        auto probe_source_8bit_sdr = [&]() {
+            if (probed_src_pixfmt || ffmpeg_bin.empty()) return;
+            probed_src_pixfmt = true;
+            std::string probeOut;
+            (void)run_tool(ffmpeg_bin, @[@"-nostdin", @"-hide_banner", @"-i", inPath], probeOut);
+            size_t pos = 0;
+            while ((pos = probeOut.find("Video:", pos)) != std::string::npos) {
+                size_t nl = probeOut.find('\n', pos);
+                std::string line = probeOut.substr(pos, nl == std::string::npos ? std::string::npos : nl - pos);
+                if (line.find("attached pic") != std::string::npos) {
+                    pos = (nl == std::string::npos) ? probeOut.size() : nl + 1;
+                    continue;
+                }
+                bool ten_bit = (line.find("p10") != std::string::npos ||
+                                line.find("p12") != std::string::npos ||
+                                line.find("p16") != std::string::npos ||
+                                line.find("p010") != std::string::npos ||
+                                line.find("10le") != std::string::npos ||
+                                line.find("10be") != std::string::npos ||
+                                line.find("12le") != std::string::npos ||
+                                line.find("12be") != std::string::npos ||
+                                line.find("rgb48") != std::string::npos);
+                bool hdr_sig = (line.find("smpte2084") != std::string::npos ||
+                                line.find("arib-std-b67") != std::string::npos ||
+                                line.find("bt2020") != std::string::npos);
+                src_is_8bit_sdr = (!ten_bit && !hdr_sig);
+                break;
+            }
+        };
         auto transcode_to_prores_tmp = [&](std::string &outErr) -> bool {
+            probe_source_8bit_sdr();
             [fm removeItemAtPath:tmpInMov error:nil];
             int rc = run_tool(ffmpeg_bin,
                               @[@"-nostdin", @"-y", @"-v", @"error", @"-i", inPath, @"-map", @"0:v:0",
@@ -836,7 +870,7 @@ static int cmd_export(const ExportOptions &opt) {
         auto create_video_reader = [&](AVAssetReader **outReader, AVAssetReaderTrackOutput **outOutput,
                                        CMSampleBufferRef *outFirst, NSError **outErr) -> bool {
             bool want_10bit = used_prores_fallback
-                ? (is_pq || is_hlg || is_bt2020 || opt.codec != "h264")
+                ? (is_pq || is_hlg || is_bt2020 || opt.codec == "prores" || (!src_is_8bit_sdr && opt.codec != "h264"))
                 : (is_pq || is_hlg || is_bt2020 || bpc >= 10);
             OSType decode_pixfmt = want_10bit ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
                                               : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
@@ -873,6 +907,10 @@ static int cmd_export(const ExportOptions &opt) {
         AVAssetReaderTrackOutput *videoOut = nil;
         CMSampleBufferRef firstSample = nullptr;
         if (!create_video_reader(&reader, &videoOut, &firstSample, &readerErr) && in_needs_remux && !used_prores_fallback) {
+            if (fmtDesc && !is_pq && !is_hlg && !is_bt2020 && bpc <= 8) {
+                src_is_8bit_sdr = true;
+                probed_src_pixfmt = true;
+            }
             // Fallback for MKV/WebM/TS/AVI codecs AVAssetReader cannot natively decode (e.g. VP9/AV1/MPEG-2).
             std::string ffErr;
             if (transcode_to_prores_tmp(ffErr)) {
@@ -972,6 +1010,7 @@ static int cmd_export(const ExportOptions &opt) {
         if (!writer) {
             CFRelease(firstSample);
             [reader cancelReading];
+            release_cf_refs();
             cleanup_temps();
             emit_error(opt.progress_json,
                        std::string("Failed to initialize AVAssetWriter: ") +

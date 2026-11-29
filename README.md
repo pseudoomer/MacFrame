@@ -13,7 +13,7 @@ Built natively on **Metal** and **VideoToolbox**, it delivers zero-copy real-tim
 
 <p align="center">
   <img src="./docs/images/ui-export-en.png" width="48%" alt="MacFrame Batch Video Export" />
-  <img src="./docs/images/ui-settings-zh.png" width="48%" alt="MacFrame Settings & Multi-Client Control" />
+  <img src="./docs/images/ui-settings-en.png" width="48%" alt="MacFrame Settings & Multi-Client Control" />
 </p>
 
 ---
@@ -23,7 +23,7 @@ Built natively on **Metal** and **VideoToolbox**, it delivers zero-copy real-tim
 | Area | Capabilities |
 |---|---|
 | **Multi-Client Live Interpolation** | One-click inject & lossless SHA-256 restore for **IINA**, **mpv** (CLI & `.app`), **VLC**, **Jellyfin Media Player**, and **Plex Desktop**, with custom path pickers and selective auto-reinject on updates. |
-| **Silent Menu Bar Mode & Auto-Start** | Native `SMAppService` Launch at Login, Dock icon auto-hide when closing the main window, left-click compact popover (`260pt`), and right-click Quit `NSMenu`. |
+| **Silent Menu Bar Mode & Auto-Start** | Native `SMAppService` Launch at Login, Dock icon auto-hide when closing the main window, left-click compact popover (`268pt`), and right-click Quit `NSMenu`. |
 | **Global Hotkey** | Default **`⌥⇧F`** toggles interpolation on the fly from any app (customizable in Settings). |
 | **10-bit HDR Pipeline** | Full `P010` 10-bit GPU processing with `BT.2020`, `ST 2084 PQ / HLG`, `ST 2086` mastering display, and `MaxCLL / MaxFALL` metadata passthrough. |
 | **4-Way A/B Split Comparison** | Real-time GPU split screen (**Left/Right, Right/Left, Top/Bottom, Bottom/Top**) with an interactive 10%–90% divider slider. |
@@ -60,7 +60,7 @@ Built natively on **Metal** and **VideoToolbox**, it delivers zero-copy real-tim
     ```
 
 ### 3. Uninstall
-Click **Restore** next to any client inside **Settings**, or run `./installer/macframe-clients.sh uninstall <client>` / **`Uninstall MacFrame.command`** to verify SHA-256 checksums and restore original signed binaries.
+Click **Restore** next to any client inside **Settings**, or run `./installer/macframe-clients.sh uninstall <client|all>` / **`Uninstall MacFrame.command`** to verify SHA-256 checksums and restore original signed binaries.
 
 ---
 
@@ -71,7 +71,7 @@ Click **Restore** next to any client inside **Settings**, or run `./installer/ma
 | **Sub-Pixel Pan (PSNR / SSIM)** | 44.79 dB / 0.9968 | 54.74 dB / 0.9990 | **56.48 dB / 0.9992** |
 | **Occlusion + Static Logo (PSNR)** | 31.20 dB | 48.10 dB | **52.19+ dB** |
 | **10-bit P010 HDR10 Passthrough (PSNR)** | — | 62.04 dB | **63.29 dB** |
-| **1080p 24 → 120fps Throughput** | >1000 fps | ~105 fps | **~468 fps (~2.1–2.5 ms/frame)** |
+| **1080p 24 → 120fps Throughput** | >1000 fps | ~73 fps | **~318 fps (~3.16 ms/span)** |
 
 ---
 

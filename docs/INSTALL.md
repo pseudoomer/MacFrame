@@ -31,7 +31,7 @@
 ./installer/macframe-clients.sh install jellyfin
 ./installer/macframe-clients.sh install plex
 ```
-All backups (binaries, dylibs, `_CodeSignature`, entitlements, and SHA-256 manifests) are stored under `~/Library/Application Support/MacFrame/clients/<client>/backup/` so every client can be restored byte-for-byte.
+All backups (binaries, dylibs, `_CodeSignature`, entitlements, and SHA-256 manifests) are stored under `~/Library/Application Support/MacFrame/backup/` so every client can be restored byte-for-byte.
 
 ## Building from Source
 

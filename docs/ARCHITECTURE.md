@@ -15,7 +15,7 @@ MacFrame is organized into five decoupled layers linked via zero-latency `mmap` 
 
 3. **Client Filter Adapters (`ffmpeg/`, `vlc/`, `mpv/`)**:
    - **`vf_macframe.c`**: Hardware-aware FFmpeg `libavfilter` filter (`FF_FILTER_FLAG_HWFRAME_AWARE`) compatible across FFmpeg 5.1 (`libavfilter.8.plex.dylib`), FFmpeg 7.1 (`libavfilter.10.jellyfin.dylib`), and FFmpeg 9.0 (`libavfilter.12.dylib` for IINA & `libavfilter.12.mpv.dylib` for mpv).
-   - **`macframe_vlc_plugin.c`**: Native VLC 3.0 `video filter` plugin operating directly on `CVPixelBufferRef` (`VLC_CODEC_CVPX_NV12` / `VLC_CODEC_CVPX_P010` / `VLC_CODEC_CVPX_UYVY`) with zero CPU readback.
+   - **`macframe_vlc_plugin.c`**: Native VLC 3.0 `video filter` plugin operating directly on `CVPixelBufferRef` (`VLC_CODEC_CVPX_NV12` / `VLC_CODEC_CVPX_P010` / `VLC_CODEC_CVPX_BGRA`) with zero CPU readback.
    - **`mpv/macframe.lua`**: Lightweight Lua runtime hook for standalone `mpv`, polling `live_config.json` and hot-reloading `@macframe` filter chains.
 
 4. **Offline Export Engine (`tools/mfbench/main.mm`)**:

@@ -63,9 +63,20 @@ struct MpvSession {
 };
 
 static std::mutex g_mtx;
+static std::recursive_mutex g_mpv_api_mtx;
 static std::vector<MpvSession> g_sessions;
 
+static bool autohook_debug_enabled() {
+    static int enabled = -1;
+    if (enabled < 0) {
+        const char *v = getenv("MACFRAME_DEBUG_LOG");
+        enabled = (v && *v && strcmp(v, "0") != 0) ? 1 : 0;
+    }
+    return enabled == 1;
+}
+
 static void autohook_log(const char *fmt, ...) {
+    if (!autohook_debug_enabled()) return;
     FILE *f = fopen("/tmp/macframe_autohook.log", "a");
     if (!f) return;
     va_list ap;
@@ -74,6 +85,15 @@ static void autohook_log(const char *fmt, ...) {
     va_end(ap);
     fprintf(f, "\n");
     fclose(f);
+}
+
+static bool is_ctx_registered(void *ctx) {
+    if (!ctx) return false;
+    std::lock_guard<std::mutex> lock(g_mtx);
+    for (const auto &s : g_sessions) {
+        if (s.ctx == ctx) return true;
+    }
+    return false;
 }
 
 static void register_ctx(void *ctx) {
@@ -135,11 +155,13 @@ static int hook_mpv_command(void *ctx, const char **args) {
 }
 
 static void hook_mpv_destroy(void *ctx) {
+    std::lock_guard<std::recursive_mutex> api_lock(g_mpv_api_mtx);
     unregister_ctx(ctx);
     if (orig_mpv_destroy) orig_mpv_destroy(ctx);
 }
 
 static void hook_mpv_terminate_destroy(void *ctx) {
+    std::lock_guard<std::recursive_mutex> api_lock(g_mpv_api_mtx);
     unregister_ctx(ctx);
     if (orig_mpv_terminate_destroy) orig_mpv_terminate_destroy(ctx);
 }
@@ -294,9 +316,11 @@ static const char *backend_to_str(int32_t b) {
     }
 }
 
-// Executed WITHOUT holding g_mtx so mpv API calls never block IINA threads
+// Acquire g_mpv_api_mtx before g_mtx so mpv destroy never races an active sync_session.
 static void sync_session(MpvSession &s, mf_ipc_state *ipc) {
     if (!s.ctx || !ipc) return;
+    std::lock_guard<std::recursive_mutex> api_lock(g_mpv_api_mtx);
+    if (!is_ctx_registered(s.ctx)) return;
 
     std::string vo_str = get_mpv_prop(s.ctx, "vo");
     if (vo_str == "null") {
@@ -404,16 +428,16 @@ static void autohook_worker() {
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     mf_ipc_state *ipc = mf_ipc_open();
     bool hooked = false;
+    uint32_t last_image_count = 0;
     autohook_log("[autohook] worker started ipc=%p", ipc);
 
     while (true) {
-        bool has_sessions = false;
-        {
-            std::lock_guard<std::mutex> lock(g_mtx);
-            has_sessions = !g_sessions.empty();
-        }
-        if (!hooked || !has_sessions) {
+        uint32_t cur_images = _dyld_image_count();
+        if (!hooked || cur_images != last_image_count) {
             bool ok = install_got_hooks();
+            if (ok) {
+                last_image_count = cur_images;
+            }
             if (!hooked) {
                 hooked = ok;
                 autohook_log("[autohook] install_got_hooks -> %d", (int)hooked);

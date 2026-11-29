@@ -123,14 +123,24 @@ enum ExportContainer: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    var label: String {
+    func label(_ t: L10n) -> String {
         switch self {
-        case .auto: return "Auto"
+        case .auto: return t.exportAuto
         case .mp4:  return "MP4"
         case .mov:  return "MOV"
         case .mkv:  return "MKV"
         }
     }
+}
+
+/// Maps normalized quality [0, 1] to Governor tiers Q0...Q4 matching engine/src/mf_governor.cpp.
+func qualityTier(for q: Float) -> Int {
+    let clamped = max(0.0, min(1.0, q))
+    if clamped <= 0.05 { return 0 }
+    if clamped <= 0.30 { return 1 }
+    if clamped <= 0.60 { return 2 }
+    if clamped <= 0.85 { return 3 }
+    return 4
 }
 
 enum ExportTaskState: Equatable {
@@ -1609,6 +1619,90 @@ struct L10n {
         default:      return "Failed"
         }
     }
+    var exportAuto: String {
+        switch lang {
+        case .zhHans: return "自动"
+        case .zhHant: return "自動"
+        case .ja:     return "自動"
+        case .ko:     return "자동"
+        case .fr:     return "Auto"
+        case .de:     return "Auto"
+        case .es:     return "Auto"
+        default:      return "Auto"
+        }
+    }
+    var exportErrHelperMissing: String {
+        switch lang {
+        case .zhHans: return "缺少 mfbench 导出组件"
+        case .zhHant: return "缺少 mfbench 匯出組件"
+        case .ja:     return "mfbench 書き出しコンポーネントが見つかりません"
+        case .ko:     return "mfbench 내보내기 도구가 없습니다"
+        case .fr:     return "Composant d'export mfbench introuvable"
+        case .de:     return "mfbench-Exportkomponente fehlt"
+        case .es:     return "Falta el componente de exportación mfbench"
+        default:      return "mfbench export helper missing"
+        }
+    }
+    var menuHide: String {
+        switch lang {
+        case .zhHans: return "隐藏 MacFrame"
+        case .zhHant: return "隱藏 MacFrame"
+        case .ja:     return "MacFrame を隠す"
+        case .ko:     return "MacFrame 가리기"
+        case .fr:     return "Masquer MacFrame"
+        case .de:     return "MacFrame ausblenden"
+        case .es:     return "Ocultar MacFrame"
+        default:      return "Hide MacFrame"
+        }
+    }
+    var menuQuit: String {
+        switch lang {
+        case .zhHans: return "退出 MacFrame"
+        case .zhHant: return "結束 MacFrame"
+        case .ja:     return "MacFrame を終了"
+        case .ko:     return "MacFrame 종료"
+        case .fr:     return "Quitter MacFrame"
+        case .de:     return "MacFrame beenden"
+        case .es:     return "Salir de MacFrame"
+        default:      return "Quit MacFrame"
+        }
+    }
+    var menuWindow: String {
+        switch lang {
+        case .zhHans: return "窗口"
+        case .zhHant: return "視窗"
+        case .ja:     return "ウインドウ"
+        case .ko:     return "윈도우"
+        case .fr:     return "Fenêtre"
+        case .de:     return "Fenster"
+        case .es:     return "Ventana"
+        default:      return "Window"
+        }
+    }
+    var menuClose: String {
+        switch lang {
+        case .zhHans: return "关闭"
+        case .zhHant: return "關閉"
+        case .ja:     return "閉じる"
+        case .ko:     return "닫기"
+        case .fr:     return "Fermer"
+        case .de:     return "Schließen"
+        case .es:     return "Cerrar"
+        default:      return "Close"
+        }
+    }
+    var menuMinimize: String {
+        switch lang {
+        case .zhHans: return "最小化"
+        case .zhHant: return "縮到最小"
+        case .ja:     return "しまう"
+        case .ko:     return "최소화"
+        case .fr:     return "Réduire"
+        case .de:     return "Im Dock ablegen"
+        case .es:     return "Minimizar"
+        default:      return "Minimize"
+        }
+    }
 }
 
 struct HoverTip: Equatable {
@@ -1802,6 +1896,7 @@ final class MacFrameViewModel: ObservableObject {
             languageRaw = newValue.rawValue
             objectWillChange.send()
             onStatusBarUpdate?()
+            onLanguageChanged?()
         }
     }
 
@@ -1881,6 +1976,7 @@ final class MacFrameViewModel: ObservableObject {
     // AppDelegate hooks
     var onOpenMainWindow: (() -> Void)?
     var onStatusBarUpdate: (() -> Void)?
+    var onLanguageChanged: (() -> Void)?
 
     let hotkeyManager = GlobalHotkeyManager()
     private var hotkeyMonitor: Any?
@@ -2169,21 +2265,23 @@ final class MacFrameViewModel: ObservableObject {
                 try? proc.run()
                 proc.waitUntilExit()
             }
-        }
-        if !enabled {
-            let launchDir = (NSHomeDirectory() as NSString).appendingPathComponent("Library/LaunchAgents")
-            for label in ["io.github.pseudoomer.macframe.autoinject.plist", "io.github.moyu.macframe.autoinject.plist"] {
-                let plistPath = (launchDir as NSString).appendingPathComponent(label)
-                if FileManager.default.fileExists(atPath: plistPath) {
-                    let proc = Process()
-                    proc.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-                    proc.arguments = ["unload", plistPath]
-                    try? proc.run()
-                    proc.waitUntilExit()
-                    try? FileManager.default.removeItem(atPath: plistPath)
+        } else if !enabled {
+            Task.detached {
+                let launchDir = (NSHomeDirectory() as NSString).appendingPathComponent("Library/LaunchAgents")
+                for label in ["io.github.pseudoomer.macframe.autoinject.plist", "io.github.moyu.macframe.autoinject.plist"] {
+                    let plistPath = (launchDir as NSString).appendingPathComponent(label)
+                    if FileManager.default.fileExists(atPath: plistPath) {
+                        let proc = Process()
+                        proc.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+                        proc.arguments = ["unload", plistPath]
+                        try? proc.run()
+                        proc.waitUntilExit()
+                        try? FileManager.default.removeItem(atPath: plistPath)
+                    }
                 }
             }
-        } else {
+        }
+        if enabled {
             didAttemptAutoInject = false
             ensureInjectedIfNeeded()
         }
@@ -2606,7 +2704,7 @@ final class MacFrameViewModel: ObservableObject {
         guard let mfbench = mfbenchBinaryPath() else {
             exportQueue = exportQueue.map { item in
                 var copy = item
-                if copy.state == .pending { copy.state = .failed("mfbench helper missing") }
+                if copy.state == .pending { copy.state = .failed(t.exportErrHelperMissing) }
                 return copy
             }
             return
@@ -3452,7 +3550,7 @@ struct ControlCenterView: View {
             )
             metricCard(
                 title: t.metricQuality,
-                value: vm.isPlaybackActive ? "Q\(vm.currentTier)" : "Q\(Int(round(vm.quality * 3) + 1))",
+                value: vm.isPlaybackActive ? "Q\(vm.currentTier)" : "Q\(qualityTier(for: vm.quality))",
                 sub: vm.isPlaybackActive ? String(format: "%@ %.0f%%", t.confidenceWord, vm.meanConfidence * 100) : "100%"
             )
             let readyCount = vm.clients.filter { $0.injected }.count
@@ -3624,7 +3722,7 @@ struct ControlCenterView: View {
                     Text(String(format: "%d%% · %d%% · Q%d",
                                 Int(round(vm.smoothness * 100)),
                                 Int(round(vm.artifactGuard * 100)),
-                                Int(round(vm.quality * 3) + 1)))
+                                qualityTier(for: vm.quality)))
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundColor(.secondary)
                 }
@@ -3664,7 +3762,7 @@ struct ControlCenterView: View {
 
                     fullWidthSliderRow(
                         title: t.sliderQuality,
-                        valueText: "Q\(Int(round(vm.quality * 3) + 1)) (\(Int(round(vm.quality * 100)))%)",
+                        valueText: "Q\(qualityTier(for: vm.quality)) (\(Int(round(vm.quality * 100)))%)",
                         tip: t.sliderQualityTip,
                         value: Binding(
                             get: { Double(vm.quality) },
@@ -4044,6 +4142,9 @@ struct ControlCenterView: View {
                         let selected = vm.exportCodec == codec
                         Button {
                             vm.exportCodec = codec
+                            if codec == .prores && vm.exportContainer == .mp4 {
+                                vm.exportContainer = .mov
+                            }
                         } label: {
                             Text(codec.label)
                                 .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
@@ -4071,20 +4172,22 @@ struct ControlCenterView: View {
                 HStack(spacing: 5) {
                     ForEach(ExportContainer.allCases) { cont in
                         let disabledMkv = (cont == .mkv && !vm.ffmpegAvailable)
+                        let disabledMp4ProRes = (cont == .mp4 && vm.exportCodec == .prores)
+                        let isDisabledCont = disabledMkv || disabledMp4ProRes
                         let selected = vm.exportContainer == cont
                         Button {
                             vm.exportContainer = cont
                         } label: {
-                            Text(cont.label)
+                            Text(cont.label(t))
                                 .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
                                 .padding(.horizontal, 9)
                                 .padding(.vertical, 4.5)
                                 .background(selected ? MFTheme.pillActiveFill(colorScheme) : MFTheme.pillIdleFill(colorScheme))
-                                .foregroundColor(selected ? MFTheme.pillActiveText(colorScheme) : (disabledMkv ? .secondary.opacity(0.45) : .primary))
+                                .foregroundColor(selected ? MFTheme.pillActiveText(colorScheme) : (isDisabledCont ? .secondary.opacity(0.45) : .primary))
                                 .cornerRadius(6)
                         }
                         .buttonStyle(.plain)
-                        .disabled(vm.isExporting || disabledMkv)
+                        .disabled(vm.isExporting || isDisabledCont)
                     }
                 }
 
@@ -4725,6 +4828,14 @@ func dumpUISnapshots(to dir: String) {
             .environment(\.colorScheme, cs)
         renderHostingViewToPNG(setView, dark: isDark, path: "\(dir)/main_settings_\(suffix).png")
     }
+    vm.selectedLanguage = .en
+    vm.selectedTab = .settings
+    vm.abMode = 1
+    vm.abSplit = 0.45
+    let setEnView = ControlCenterView(vm: vm)
+        .background(Color(NSColor.windowBackgroundColor))
+        .environment(\.colorScheme, .dark)
+    renderHostingViewToPNG(setEnView, dark: true, path: "\(dir)/main_settings_en_dark.png")
 
     // Offline Export Tab snapshots (Dark & Light, zh-Hans + en)
     vm.ffmpegAvailable = true
@@ -4835,7 +4946,6 @@ final class MacFrameAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             object: Bundle.main.bundleIdentifier
         )
 
-        setupMainMenu()
         vm = MacFrameViewModel(startRuntime: true)
         vm.onOpenMainWindow = { [weak self] in
             self?.openMainWindow()
@@ -4843,6 +4953,10 @@ final class MacFrameAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         vm.onStatusBarUpdate = { [weak self] in
             self?.updateStatusItemAppearance()
         }
+        vm.onLanguageChanged = { [weak self] in
+            self?.setupMainMenu()
+        }
+        setupMainMenu()
 
         setupStatusItemAndPopover()
         updateStatusItemAppearance()
@@ -4889,21 +5003,22 @@ final class MacFrameAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     private func setupMainMenu() {
+        let t = vm?.t ?? L10n(lang: AppLanguage.system.resolved)
         let mainMenu = NSMenu()
 
         let appMenuItem = NSMenuItem()
         mainMenu.addItem(appMenuItem)
         let appMenu = NSMenu()
-        appMenu.addItem(NSMenuItem(title: "Hide MacFrame", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"))
+        appMenu.addItem(NSMenuItem(title: t.menuHide, action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"))
         appMenu.addItem(NSMenuItem.separator())
-        appMenu.addItem(NSMenuItem(title: "Quit MacFrame", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        appMenu.addItem(NSMenuItem(title: t.menuQuit, action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         appMenuItem.submenu = appMenu
 
         let windowMenuItem = NSMenuItem()
         mainMenu.addItem(windowMenuItem)
-        let windowMenu = NSMenu(title: "Window")
-        windowMenu.addItem(NSMenuItem(title: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
-        windowMenu.addItem(NSMenuItem(title: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"))
+        let windowMenu = NSMenu(title: t.menuWindow)
+        windowMenu.addItem(NSMenuItem(title: t.menuClose, action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
+        windowMenu.addItem(NSMenuItem(title: t.menuMinimize, action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"))
         windowMenuItem.submenu = windowMenu
 
         NSApp.mainMenu = mainMenu
