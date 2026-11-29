@@ -7,6 +7,7 @@ import Combine
 import Foundation
 import ServiceManagement
 import SwiftUI
+import UniformTypeIdentifiers
 
 // MARK: - Multi-Language Localization
 
@@ -65,9 +66,116 @@ enum AppLanguage: String, CaseIterable, Identifiable {
 
 enum MainTab: String, CaseIterable, Identifiable {
     case live     = "live"
+    case export   = "export"
     case settings = "settings"
 
     var id: String { rawValue }
+}
+
+enum ExportCodec: String, CaseIterable, Identifiable {
+    case hevc   = "hevc"
+    case h264   = "h264"
+    case prores = "prores"
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .hevc:   return "HEVC"
+        case .h264:   return "H.264"
+        case .prores: return "ProRes"
+        }
+    }
+}
+
+enum ExportFpsMode: String, CaseIterable, Identifiable {
+    case double2x = "2x"
+    case fps60    = "60"
+    case fps120   = "120"
+    case fps144   = "144"
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .double2x: return "2×"
+        case .fps60:    return "60"
+        case .fps120:   return "120"
+        case .fps144:   return "144"
+        }
+    }
+
+    var tag: String {
+        switch self {
+        case .double2x: return "2x"
+        case .fps60:    return "60fps"
+        case .fps120:   return "120fps"
+        case .fps144:   return "144fps"
+        }
+    }
+}
+
+enum ExportContainer: String, CaseIterable, Identifiable {
+    case auto = "auto"
+    case mp4  = "mp4"
+    case mov  = "mov"
+    case mkv  = "mkv"
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .auto: return "Auto"
+        case .mp4:  return "MP4"
+        case .mov:  return "MOV"
+        case .mkv:  return "MKV"
+        }
+    }
+}
+
+enum ExportTaskState: Equatable {
+    case pending
+    case running
+    case completed
+    case failed(String)
+    case cancelled
+}
+
+struct ExportQueueItem: Identifiable, Equatable {
+    let id: UUID
+    let inputURL: URL
+    var outputURL: URL?
+    var state: ExportTaskState
+    var progress: Double
+    var speedFps: Double
+    var etaSeconds: Double
+    var framesIn: UInt64
+    var framesOut: UInt64
+    var isHdr: Bool
+
+    init(
+        id: UUID = UUID(),
+        inputURL: URL,
+        outputURL: URL? = nil,
+        state: ExportTaskState = .pending,
+        progress: Double = 0.0,
+        speedFps: Double = 0.0,
+        etaSeconds: Double = 0.0,
+        framesIn: UInt64 = 0,
+        framesOut: UInt64 = 0,
+        isHdr: Bool = false
+    ) {
+        self.id = id
+        self.inputURL = inputURL
+        self.outputURL = outputURL
+        self.state = state
+        self.progress = progress
+        self.speedFps = speedFps
+        self.etaSeconds = etaSeconds
+        self.framesIn = framesIn
+        self.framesOut = framesOut
+        self.isHdr = isHdr
+    }
 }
 
 enum ClientID: String, CaseIterable, Identifiable {
@@ -131,6 +239,18 @@ struct L10n {
         case .de:     return "Echtzeit"
         case .es:     return "Tiempo real"
         default:      return "Live Interpolation"
+        }
+    }
+    var tabExport: String {
+        switch lang {
+        case .zhHans: return "视频导出"
+        case .zhHant: return "影片匯出"
+        case .ja:     return "動画書き出し"
+        case .ko:     return "비디오 내보내기"
+        case .fr:     return "Exportation"
+        case .de:     return "Export"
+        case .es:     return "Exportar"
+        default:      return "Video Export"
         }
     }
     var tabSettings: String {
@@ -1235,6 +1355,260 @@ struct L10n {
         default:      return "Bundled installer script not found"
         }
     }
+
+    // Offline Video Export
+    var exportQualityBanner: String {
+        switch lang {
+        case .zhHans: return "锁定 Q4 最高画质 · 无损原声直通"
+        case .zhHant: return "鎖定 Q4 最高畫質 · 無損原聲直通"
+        case .ja:     return "Q4 最高画質固定 · ロスレス音声パススルー"
+        case .ko:     return "Q4 최고 화질 고정 · 무손실 오디오 패스스루"
+        case .fr:     return "Qualité Q4 verrouillée · Audio sans perte"
+        case .de:     return "Q4 Max-Qualität · Verlustfreies Audio"
+        case .es:     return "Calidad Q4 fija · Audio sin pérdida"
+        default:      return "Q4 Max Quality Locked · Lossless Audio"
+        }
+    }
+    var exportDropTitle: String {
+        switch lang {
+        case .zhHans: return "拖拽视频文件到这里，或点击添加"
+        case .zhHant: return "拖曳影片檔案到這裡，或點擊新增"
+        case .ja:     return "動画をここにドロップ、またはクリックして追加"
+        case .ko:     return "여기에 비디오를 드래그하거나 클릭해 추가"
+        case .fr:     return "Déposez des vidéos ici ou cliquez pour ajouter"
+        case .de:     return "Videos hierher ziehen oder zum Hinzufügen klicken"
+        case .es:     return "Arrastra videos aquí o haz clic para añadir"
+        default:      return "Drop video files here, or click to add"
+        }
+    }
+    var exportDropSubReady: String {
+        switch lang {
+        case .zhHans: return "支持 MP4 / MOV / M4V / MKV（保留 10-bit HDR10 与软字幕）"
+        case .zhHant: return "支援 MP4 / MOV / M4V / MKV（保留 10-bit HDR10 與軟字幕）"
+        case .ja:     return "MP4 / MOV / M4V / MKV 対応（HDR10・ソフト字幕保持）"
+        case .ko:     return "MP4 / MOV / M4V / MKV 지원 (HDR10 및 자막 유지)"
+        case .fr:     return "MP4 / MOV / M4V / MKV (HDR10 & sous-titres conservés)"
+        case .de:     return "MP4 / MOV / M4V / MKV (HDR10 & Untertitel erhalten)"
+        case .es:     return "MP4 / MOV / M4V / MKV (HDR10 y subtítulos preservados)"
+        default:      return "Supports MP4 / MOV / M4V / MKV (preserves HDR10 & subtitles)"
+        }
+    }
+    var exportDropSubBasic: String {
+        switch lang {
+        case .zhHans: return "原生支持 MP4 / MOV / M4V · 安装 ffmpeg 后自动解锁 MKV"
+        case .zhHant: return "原生支援 MP4 / MOV / M4V · 安裝 ffmpeg 後自動解鎖 MKV"
+        case .ja:     return "MP4 / MOV / M4V 対応 · ffmpeg 導入で MKV を自動解放"
+        case .ko:     return "MP4 / MOV / M4V 지원 · ffmpeg 설치 시 MKV 자동 해제"
+        case .fr:     return "MP4 / MOV / M4V natif · ffmpeg débloque MKV"
+        case .de:     return "Nativ MP4 / MOV / M4V · ffmpeg schaltet MKV frei"
+        case .es:     return "MP4 / MOV / M4V nativo · ffmpeg desbloquea MKV"
+        default:      return "Native MP4 / MOV / M4V · install ffmpeg to unlock MKV"
+        }
+    }
+    var exportFfmpegReady: String {
+        switch lang {
+        case .zhHans: return "MKV 已就绪"
+        case .zhHant: return "MKV 已就緒"
+        case .ja:     return "MKV 利用可"
+        case .ko:     return "MKV 사용 가능"
+        case .fr:     return "MKV prêt"
+        case .de:     return "MKV bereit"
+        case .es:     return "MKV listo"
+        default:      return "MKV Ready"
+        }
+    }
+    var exportFfmpegMissing: String {
+        switch lang {
+        case .zhHans: return "仅 MP4/MOV"
+        case .zhHant: return "僅 MP4/MOV"
+        case .ja:     return "MP4/MOV のみ"
+        case .ko:     return "MP4/MOV 전용"
+        case .fr:     return "MP4/MOV seul"
+        case .de:     return "Nur MP4/MOV"
+        case .es:     return "Solo MP4/MOV"
+        default:      return "MP4/MOV Only"
+        }
+    }
+    var exportClearQueue: String {
+        switch lang {
+        case .zhHans: return "清空列表"
+        case .zhHant: return "清空列表"
+        case .ja:     return "クリア"
+        case .ko:     return "비우기"
+        case .fr:     return "Vider"
+        case .de:     return "Leeren"
+        case .es:     return "Limpiar"
+        default:      return "Clear"
+        }
+    }
+    var exportStart: String {
+        switch lang {
+        case .zhHans: return "开始批量导出"
+        case .zhHant: return "開始批次匯出"
+        case .ja:     return "書き出し開始"
+        case .ko:     return "내보내기 시작"
+        case .fr:     return "Exporter"
+        case .de:     return "Export starten"
+        case .es:     return "Exportar"
+        default:      return "Start Export"
+        }
+    }
+    var exportStop: String {
+        switch lang {
+        case .zhHans: return "停止导出"
+        case .zhHant: return "停止匯出"
+        case .ja:     return "停止"
+        case .ko:     return "중지"
+        case .fr:     return "Arrêter"
+        case .de:     return "Stoppen"
+        case .es:     return "Detener"
+        default:      return "Stop Export"
+        }
+    }
+    var exportTargetFpsLabel: String {
+        switch lang {
+        case .zhHans: return "目标帧率"
+        case .zhHant: return "目標幀率"
+        case .ja:     return "目標 FPS"
+        case .ko:     return "목표 FPS"
+        case .fr:     return "IPS cible"
+        case .de:     return "Ziel-FPS"
+        case .es:     return "FPS objetivo"
+        default:      return "Target FPS"
+        }
+    }
+    var exportCodecLabel: String {
+        switch lang {
+        case .zhHans: return "视频编码"
+        case .zhHant: return "影片編碼"
+        case .ja:     return "コーデック"
+        case .ko:     return "코덱"
+        case .fr:     return "Codec"
+        case .de:     return "Codec"
+        case .es:     return "Códec"
+        default:      return "Codec"
+        }
+    }
+    var exportContainerLabel: String {
+        switch lang {
+        case .zhHans: return "封装格式"
+        case .zhHant: return "封裝格式"
+        case .ja:     return "コンテナ"
+        case .ko:     return "컨테이너"
+        case .fr:     return "Conteneur"
+        case .de:     return "Container"
+        case .es:     return "Contenedor"
+        default:      return "Container"
+        }
+    }
+    var exportBitrateLabel: String {
+        switch lang {
+        case .zhHans: return "码率"
+        case .zhHant: return "碼率"
+        case .ja:     return "ビットレート"
+        case .ko:     return "비트레이트"
+        case .fr:     return "Débit"
+        case .de:     return "Bitrate"
+        case .es:     return "Tasa de bits"
+        default:      return "Bitrate"
+        }
+    }
+    var exportBitrateAuto: String {
+        switch lang {
+        case .zhHans: return "自动"
+        case .zhHant: return "自動"
+        case .ja:     return "自動"
+        case .ko:     return "자동"
+        case .fr:     return "Auto"
+        case .de:     return "Auto"
+        case .es:     return "Auto"
+        default:      return "Auto"
+        }
+    }
+    var exportOutputDirLabel: String {
+        switch lang {
+        case .zhHans: return "输出目录"
+        case .zhHant: return "輸出目錄"
+        case .ja:     return "出力先"
+        case .ko:     return "저장 위치"
+        case .fr:     return "Destination"
+        case .de:     return "Zielordner"
+        case .es:     return "Destino"
+        default:      return "Output Folder"
+        }
+    }
+    var exportSameAsSource: String {
+        switch lang {
+        case .zhHans: return "同源目录"
+        case .zhHant: return "同源目錄"
+        case .ja:     return "元フォルダ"
+        case .ko:     return "원본 폴더"
+        case .fr:     return "Dossier source"
+        case .de:     return "Quellordner"
+        case .es:     return "Misma carpeta"
+        default:      return "Same as Source"
+        }
+    }
+    var exportCustomFolder: String {
+        switch lang {
+        case .zhHans: return "指定目录"
+        case .zhHant: return "指定目錄"
+        case .ja:     return "指定フォルダ"
+        case .ko:     return "사용자 지정"
+        case .fr:     return "Dossier choisi"
+        case .de:     return "Benutzerdef."
+        case .es:     return "Personalizada"
+        default:      return "Custom Folder"
+        }
+    }
+    var exportStatusPending: String {
+        switch lang {
+        case .zhHans: return "等待中"
+        case .zhHant: return "等待中"
+        case .ja:     return "待機"
+        case .ko:     return "대기 중"
+        case .fr:     return "En attente"
+        case .de:     return "Wartend"
+        case .es:     return "Pendiente"
+        default:      return "Queued"
+        }
+    }
+    var exportStatusDone: String {
+        switch lang {
+        case .zhHans: return "已完成"
+        case .zhHant: return "已完成"
+        case .ja:     return "完了"
+        case .ko:     return "완료"
+        case .fr:     return "Terminé"
+        case .de:     return "Fertig"
+        case .es:     return "Completado"
+        default:      return "Completed"
+        }
+    }
+    var exportStatusCancelled: String {
+        switch lang {
+        case .zhHans: return "已取消"
+        case .zhHant: return "已取消"
+        case .ja:     return "キャンセル"
+        case .ko:     return "취소됨"
+        case .fr:     return "Annulé"
+        case .de:     return "Abgebrochen"
+        case .es:     return "Cancelado"
+        default:      return "Cancelled"
+        }
+    }
+    var exportStatusFailed: String {
+        switch lang {
+        case .zhHans: return "失败"
+        case .zhHant: return "失敗"
+        case .ja:     return "失敗"
+        case .ko:     return "실패"
+        case .fr:     return "Échec"
+        case .de:     return "Fehler"
+        case .es:     return "Error"
+        default:      return "Failed"
+        }
+    }
 }
 
 struct HoverTip: Equatable {
@@ -1490,6 +1864,20 @@ final class MacFrameViewModel: ObservableObject {
     @Published var statusLogMessage: String = ""
     @Published var statusLogIsError: Bool = false
 
+    // Offline Video Export Queue & Options
+    @Published var exportQueue: [ExportQueueItem] = []
+    @Published var exportCodec: ExportCodec = .hevc
+    @Published var exportFpsMode: ExportFpsMode = .double2x
+    @Published var exportContainer: ExportContainer = .auto
+    @Published var exportBitrateMbps: Double = 0.0
+    @Published var exportUseCustomDir: Bool = false
+    @Published var exportCustomDir: String = (NSSearchPathForDirectoriesInDomains(.moviesDirectory, .userDomainMask, true).first ?? NSHomeDirectory())
+    @Published var isExporting: Bool = false
+    @Published var ffmpegAvailable: Bool = false
+    @Published var isExportDropTargeted: Bool = false
+    private var activeExportProcess: Process?
+    private var exportCancelled: Bool = false
+
     // AppDelegate hooks
     var onOpenMainWindow: (() -> Void)?
     var onStatusBarUpdate: (() -> Void)?
@@ -1531,6 +1919,7 @@ final class MacFrameViewModel: ObservableObject {
         if startRuntime {
             refreshLaunchAtLoginStatus()
             refreshClientsStatus()
+            refreshFfmpegStatus()
             hotkeyManager.onTrigger = { [weak self] in
                 self?.toggleEnabledViaHotkey()
             }
@@ -2054,6 +2443,321 @@ final class MacFrameViewModel: ObservableObject {
         let url = URL(fileURLWithPath: targetIinaPath)
         NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
     }
+
+    // MARK: - Offline Video Batch Export Runner
+
+    static let supportedVideoExts: Set<String> = ["mp4", "mov", "m4v", "mkv", "webm", "ts"]
+
+    func detectFfmpegPath() -> String? {
+        let fm = FileManager.default
+        let fixed = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg"]
+        for p in fixed where fm.isExecutableFile(atPath: p) {
+            return p
+        }
+        if let pathEnv = ProcessInfo.processInfo.environment["PATH"] {
+            for dir in pathEnv.split(separator: ":") {
+                let cand = String(dir) + "/ffmpeg"
+                if fm.isExecutableFile(atPath: cand) {
+                    return cand
+                }
+            }
+        }
+        return nil
+    }
+
+    func refreshFfmpegStatus() {
+        ffmpegAvailable = (detectFfmpegPath() != nil)
+    }
+
+    func mfbenchBinaryPath() -> String? {
+        let fm = FileManager.default
+        let embedded = Bundle.main.bundlePath + "/Contents/Helpers/mfbench"
+        if fm.isExecutableFile(atPath: embedded) {
+            return embedded
+        }
+        let parent1 = (Bundle.main.bundlePath as NSString).deletingLastPathComponent
+        let parent2 = (parent1 as NSString).deletingLastPathComponent
+        for dir in [parent1, parent2, fm.currentDirectoryPath + "/build"] {
+            let cand = dir + "/mfbench"
+            if fm.isExecutableFile(atPath: cand) {
+                return cand
+            }
+        }
+        return nil
+    }
+
+    func pickExportFiles() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = Self.supportedVideoExts.compactMap { UTType(filenameExtension: $0) }
+        if panel.runModal() == .OK {
+            addExportFiles(panel.urls)
+        }
+    }
+
+    func pickExportFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = URL(fileURLWithPath: exportCustomDir)
+        if panel.runModal() == .OK, let url = panel.url {
+            exportCustomDir = url.path
+            exportUseCustomDir = true
+        }
+    }
+
+    func addExportFiles(_ urls: [URL]) {
+        let existing = Set(exportQueue.map { $0.inputURL.path })
+        var added = 0
+        for url in urls {
+            let ext = url.pathExtension.lowercased()
+            guard Self.supportedVideoExts.contains(ext) else { continue }
+            guard !existing.contains(url.path) else { continue }
+            exportQueue.append(ExportQueueItem(inputURL: url))
+            added += 1
+        }
+        if added > 0 && exportContainer == .mkv && !ffmpegAvailable {
+            exportContainer = .auto
+        }
+    }
+
+    func removeExportItem(id: UUID) {
+        exportQueue.removeAll { $0.id == id && $0.state != .running }
+    }
+
+    func clearExportQueue() {
+        if isExporting {
+            exportQueue.removeAll { $0.state != .running }
+        } else {
+            exportQueue.removeAll()
+        }
+    }
+
+    func revealInFinder(_ url: URL) {
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    func computeOutputURL(for input: URL) -> URL {
+        let dir = exportUseCustomDir
+            ? URL(fileURLWithPath: exportCustomDir, isDirectory: true)
+            : input.deletingLastPathComponent()
+        let stem = input.deletingPathExtension().lastPathComponent
+        let targetExt: String
+        if exportCodec == .prores {
+            targetExt = (exportContainer == .mkv && ffmpegAvailable) ? "mkv" : "mov"
+        } else {
+            switch exportContainer {
+            case .mp4:  targetExt = "mp4"
+            case .mov:  targetExt = "mov"
+            case .mkv:  targetExt = ffmpegAvailable ? "mkv" : "mp4"
+            case .auto:
+                let inExt = input.pathExtension.lowercased()
+                if inExt == "mkv" && ffmpegAvailable {
+                    targetExt = "mkv"
+                } else if inExt == "mov" {
+                    targetExt = "mov"
+                } else {
+                    targetExt = "mp4"
+                }
+            }
+        }
+        var out = dir.appendingPathComponent("\(stem)_MacFrame_\(exportFpsMode.tag)").appendingPathExtension(targetExt)
+        if out.path == input.path {
+            out = dir.appendingPathComponent("\(stem)_MacFrame_out").appendingPathExtension(targetExt)
+        }
+        return out
+    }
+
+    func startBatchExport() {
+        guard !isExporting else { return }
+        guard let mfbench = mfbenchBinaryPath() else {
+            exportQueue = exportQueue.map { item in
+                var copy = item
+                if copy.state == .pending { copy.state = .failed("mfbench helper missing") }
+                return copy
+            }
+            return
+        }
+        refreshFfmpegStatus()
+
+        // If no pending items exist, re-queue failed/cancelled items on click.
+        if !exportQueue.contains(where: { $0.state == .pending }) {
+            for idx in exportQueue.indices {
+                if exportQueue[idx].state == .failed("") || exportQueue[idx].state == .cancelled {
+                    exportQueue[idx].state = .pending
+                    exportQueue[idx].progress = 0
+                } else if case .failed = exportQueue[idx].state {
+                    exportQueue[idx].state = .pending
+                    exportQueue[idx].progress = 0
+                }
+            }
+        }
+        guard exportQueue.contains(where: { $0.state == .pending }) else { return }
+
+        isExporting = true
+        exportCancelled = false
+
+        let codecArg = exportCodec.rawValue
+        let fpsArg = exportFpsMode.rawValue
+        let presetArg = ["film", "anime", "sports", "film"][Int(max(0, min(3, preset)))]
+        let backendArg = backend == 2 ? "vtfrc" : (backend == 0 ? "auto" : "mflow")
+        let bitrateArg = exportBitrateMbps
+        let guardArg = artifactGuard
+        let smoothArg = smoothness
+        let sceneArg = sceneDetect ? "1" : "0"
+        let dedupArg = dedup ? "1" : "0"
+        let staticArg = staticLock ? "1" : "0"
+        let lbArg = letterboxGuard ? "1" : "0"
+        let ffmpegExe = detectFfmpegPath()
+
+        Task.detached(priority: .userInitiated) { [weak self] in
+            guard let self = self else { return }
+            while true {
+                let nextItem: (idx: Int, input: URL, output: URL)? = await MainActor.run {
+                    if self.exportCancelled { return nil }
+                    guard let idx = self.exportQueue.firstIndex(where: { $0.state == .pending }) else { return nil }
+                    let out = self.computeOutputURL(for: self.exportQueue[idx].inputURL)
+                    self.exportQueue[idx].state = .running
+                    self.exportQueue[idx].progress = 0.0
+                    self.exportQueue[idx].outputURL = out
+                    return (idx, self.exportQueue[idx].inputURL, out)
+                }
+                guard let job = nextItem else { break }
+
+                let itemId = await MainActor.run { self.exportQueue[job.idx].id }
+                let proc = Process()
+                proc.executableURL = URL(fileURLWithPath: mfbench)
+                var args = [
+                    "export", job.input.path,
+                    "--output", job.output.path,
+                    "--fps", fpsArg,
+                    "--codec", codecArg,
+                    "--preset", presetArg,
+                    "--backend", backendArg,
+                    "--quality", "1.0",
+                    "--guard", String(format: "%.3f", guardArg),
+                    "--smoothness", String(format: "%.3f", smoothArg),
+                    "--scene", sceneArg,
+                    "--dedup", dedupArg,
+                    "--static-lock", staticArg,
+                    "--letterbox", lbArg,
+                    "--progress-json"
+                ]
+                if bitrateArg > 0.1 {
+                    args += ["--bitrate", String(format: "%.1f", bitrateArg)]
+                }
+                proc.arguments = args
+                var env = ProcessInfo.processInfo.environment
+                if let ff = ffmpegExe {
+                    env["MACFRAME_FFMPEG_PATH"] = ff
+                }
+                proc.environment = env
+
+                let outPipe = Pipe()
+                let errPipe = Pipe()
+                proc.standardOutput = outPipe
+                proc.standardError = errPipe
+
+                let lineQueue = DispatchQueue(label: "macframe.export.stdout")
+                var lineBuffer = Data()
+                final class ErrorBox: @unchecked Sendable { var msg = "" }
+                let errBox = ErrorBox()
+
+                outPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+                    let chunk = handle.availableData
+                    if chunk.isEmpty { return }
+                    lineQueue.async {
+                        lineBuffer.append(chunk)
+                        while let nl = lineBuffer.firstIndex(of: 0x0A) {
+                            let lineData = lineBuffer.subdata(in: 0..<nl)
+                            lineBuffer.removeSubrange(0...nl)
+                            guard let obj = try? JSONSerialization.jsonObject(with: lineData) as? [String: Any],
+                                  let ev = obj["event"] as? String else { continue }
+                            if ev == "error", let msg = obj["message"] as? String {
+                                errBox.msg = msg
+                            }
+                            Task { @MainActor [weak self] in
+                                guard let self = self,
+                                      let curIdx = self.exportQueue.firstIndex(where: { $0.id == itemId }) else { return }
+                                if ev == "start" {
+                                    let hdr = (obj["hdr"] as? Int) ?? 0
+                                    self.exportQueue[curIdx].isHdr = (hdr > 0)
+                                } else if ev == "progress" {
+                                    self.exportQueue[curIdx].progress = (obj["progress"] as? Double) ?? self.exportQueue[curIdx].progress
+                                    self.exportQueue[curIdx].speedFps = (obj["fps"] as? Double) ?? 0
+                                    self.exportQueue[curIdx].etaSeconds = (obj["eta_s"] as? Double) ?? 0
+                                    self.exportQueue[curIdx].framesOut = UInt64((obj["frames_out"] as? NSNumber)?.uint64Value ?? 0)
+                                } else if ev == "done" {
+                                    self.exportQueue[curIdx].progress = 1.0
+                                    self.exportQueue[curIdx].speedFps = (obj["fps"] as? Double) ?? 0
+                                    self.exportQueue[curIdx].framesOut = UInt64((obj["frames_out"] as? NSNumber)?.uint64Value ?? 0)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                await MainActor.run { self.activeExportProcess = proc }
+                do {
+                    try proc.run()
+                    proc.waitUntilExit()
+                } catch {
+                    lineQueue.sync { errBox.msg = error.localizedDescription }
+                }
+                outPipe.fileHandleForReading.readabilityHandler = nil
+                lineQueue.sync {}
+                var capturedErr = errBox.msg
+                let remOut = outPipe.fileHandleForReading.readDataToEndOfFile()
+                let remErr = errPipe.fileHandleForReading.readDataToEndOfFile()
+                if !remOut.isEmpty, let txt = String(data: remOut, encoding: .utf8) {
+                    for line in txt.split(separator: "\n") {
+                        if let data = line.data(using: .utf8),
+                           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                           (obj["event"] as? String) == "error",
+                           let msg = obj["message"] as? String {
+                            capturedErr = msg
+                        }
+                    }
+                }
+                if capturedErr.isEmpty, let errTxt = String(data: remErr, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines), !errTxt.isEmpty {
+                    capturedErr = errTxt
+                }
+                let finalErrMsg = capturedErr
+
+                let rc = proc.terminationStatus
+                let cancelledNow = await MainActor.run { () -> Bool in
+                    self.activeExportProcess = nil
+                    return self.exportCancelled
+                }
+
+                await MainActor.run {
+                    guard let curIdx = self.exportQueue.firstIndex(where: { $0.id == itemId }) else { return }
+                    if cancelledNow {
+                        self.exportQueue[curIdx].state = .cancelled
+                    } else if rc == 0 {
+                        self.exportQueue[curIdx].state = .completed
+                        self.exportQueue[curIdx].progress = 1.0
+                    } else {
+                        self.exportQueue[curIdx].state = .failed(finalErrMsg.isEmpty ? "Exit \(rc)" : finalErrMsg)
+                    }
+                }
+            }
+
+            await MainActor.run {
+                self.isExporting = false
+                self.activeExportProcess = nil
+            }
+        }
+    }
+
+    func cancelBatchExport() {
+        exportCancelled = true
+        activeExportProcess?.terminate()
+    }
 }
 
 // MARK: - Minimalist Monochrome Design Tokens & Hover Tooltip Engine
@@ -2501,7 +3205,7 @@ struct MenuBarDashboardView: View {
     }
 }
 
-// MARK: - Main Control Center Window (Minimalist Monochrome, 2-Tab Layout)
+// MARK: - Main Control Center Window (Minimalist Monochrome, 3-Tab Layout)
 
 struct ControlCenterView: View {
     @ObservedObject var vm: MacFrameViewModel
@@ -2517,6 +3221,8 @@ struct ControlCenterView: View {
 
             if vm.selectedTab == .live {
                 liveTabView(t: t)
+            } else if vm.selectedTab == .export {
+                exportTabView(t: t)
             } else {
                 settingsTabView(t: t)
             }
@@ -2639,6 +3345,7 @@ struct ControlCenterView: View {
     private func tabSwitcher(t: L10n) -> some View {
         HStack(spacing: 4) {
             tabPill(tab: .live, icon: "waveform.path", title: t.tabLive)
+            tabPill(tab: .export, icon: "film.stack", title: t.tabExport)
             tabPill(tab: .settings, icon: "gearshape", title: t.tabSettings)
         }
         .padding(3)
@@ -3032,7 +3739,423 @@ struct ControlCenterView: View {
         .fastTip(tip, space: "main", vm: vm)
     }
 
-    // MARK: - Tab 2: Settings (A/B Test Mode + Startup & Hotkey + Player Integration)
+    // MARK: - Tab 2: Offline Video Export (Q4 Quality Locked + Batch Queue)
+
+    private func exportTabView(t: L10n) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            exportQueueSection(t: t)
+            exportOptionsSection(t: t)
+        }
+    }
+
+    private func exportQueueSection(t: L10n) -> some View {
+        VStack(alignment: .leading, spacing: 11) {
+            HStack(spacing: 8) {
+                Text(t.tabExport)
+                    .font(.system(size: 13, weight: .semibold))
+                    .fixedSize()
+
+                Text(t.exportQualityBanner)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+
+                Spacer()
+
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(vm.ffmpegAvailable ? MFTheme.activeDot : Color.secondary.opacity(0.45))
+                        .frame(width: 6, height: 6)
+                    Text(vm.ffmpegAvailable ? t.exportFfmpegReady : t.exportFfmpegMissing)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundColor(.secondary)
+                        .fixedSize()
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(MFTheme.pillIdleFill(colorScheme))
+                .cornerRadius(6)
+            }
+
+            // Dropzone button
+            Button {
+                vm.pickExportFiles()
+            } label: {
+                VStack(spacing: 5) {
+                    Image(systemName: "plus.rectangle.on.folder")
+                        .font(.system(size: 20, weight: .medium))
+                        .foregroundColor(vm.isExportDropTargeted ? .primary : .secondary)
+                    Text(t.exportDropTitle)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundColor(.primary)
+                    Text(vm.ffmpegAvailable ? t.exportDropSubReady : t.exportDropSubBasic)
+                        .font(.system(size: 10.5))
+                        .foregroundColor(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, vm.exportQueue.isEmpty ? 28 : 14)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(vm.isExportDropTargeted ? MFTheme.pillIdleFill(colorScheme) : MFTheme.innerCardFill(colorScheme))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(
+                            vm.isExportDropTargeted ? Color.primary.opacity(0.45) : MFTheme.surfaceBorder(colorScheme),
+                            style: StrokeStyle(lineWidth: 1.2, dash: [5, 4])
+                        )
+                )
+            }
+            .buttonStyle(.plain)
+            .onDrop(of: [UTType.fileURL], isTargeted: $vm.isExportDropTargeted) { providers in
+                var handled = false
+                for provider in providers {
+                    if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                        handled = true
+                        provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                            var resolvedURL: URL? = nil
+                            if let data = item as? Data {
+                                resolvedURL = URL(dataRepresentation: data, relativeTo: nil)
+                            } else if let url = item as? URL {
+                                resolvedURL = url
+                            }
+                            if let url = resolvedURL {
+                                Task { @MainActor in
+                                    vm.addExportFiles([url])
+                                }
+                            }
+                        }
+                    }
+                }
+                return handled
+            }
+
+            if !vm.exportQueue.isEmpty {
+                ScrollView {
+                    VStack(spacing: 6) {
+                        ForEach(vm.exportQueue) { item in
+                            exportQueueRow(item: item, t: t)
+                        }
+                    }
+                }
+                .frame(maxHeight: 168)
+            }
+        }
+        .padding(14)
+        .cardSurface(cornerRadius: 12)
+    }
+
+    private func exportQueueRow(item: ExportQueueItem, t: L10n) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 8) {
+                Image(systemName: exportStateIcon(item.state))
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundColor(exportStateColor(item.state))
+
+                Text(item.inputURL.lastPathComponent)
+                    .font(.system(size: 12, weight: .medium))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+
+                if item.isHdr {
+                    Text("HDR10")
+                        .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background(MFTheme.pillIdleFill(colorScheme))
+                        .cornerRadius(4)
+                }
+
+                Spacer()
+
+                Text(exportStatusLabel(item, t: t))
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundColor(exportStateColor(item.state))
+                    .lineLimit(1)
+
+                if case .completed = item.state, let outURL = item.outputURL {
+                    Button {
+                        vm.revealInFinder(outURL)
+                    } label: {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 11, weight: .medium))
+                            .padding(4)
+                            .background(MFTheme.pillIdleFill(colorScheme))
+                            .cornerRadius(5)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if item.state != .running {
+                    Button {
+                        vm.removeExportItem(id: item.id)
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(.secondary)
+                            .padding(4)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            if item.state == .running {
+                ProgressView(value: max(0.0, min(1.0, item.progress)))
+                    .progressViewStyle(.linear)
+                    .tint(MFTheme.activeDot)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(RoundedRectangle(cornerRadius: 8).fill(MFTheme.innerCardFill(colorScheme)))
+    }
+
+    private func exportStateIcon(_ state: ExportTaskState) -> String {
+        switch state {
+        case .pending:   return "clock"
+        case .running:   return "bolt.circle.fill"
+        case .completed: return "checkmark.circle.fill"
+        case .failed:    return "exclamationmark.triangle.fill"
+        case .cancelled: return "slash.circle"
+        }
+    }
+
+    private func exportStateColor(_ state: ExportTaskState) -> Color {
+        switch state {
+        case .pending:   return .secondary
+        case .running:   return .primary
+        case .completed: return MFTheme.activeDot
+        case .failed:    return Color(red: 0.90, green: 0.35, blue: 0.35)
+        case .cancelled: return .secondary
+        }
+    }
+
+    private func exportStatusLabel(_ item: ExportQueueItem, t: L10n) -> String {
+        switch item.state {
+        case .pending:
+            return t.exportStatusPending
+        case .running:
+            let pct = Int(round(item.progress * 100.0))
+            if item.speedFps > 1.0 {
+                return String(format: "%d%% · %.0f fps · %.0fs", pct, item.speedFps, item.etaSeconds)
+            }
+            return "\(pct)%"
+        case .completed:
+            if item.speedFps > 1.0 {
+                return String(format: "%@ · %.0f fps", t.exportStatusDone, item.speedFps)
+            }
+            return t.exportStatusDone
+        case .cancelled:
+            return t.exportStatusCancelled
+        case .failed(let msg):
+            return "\(t.exportStatusFailed): \(msg)"
+        }
+    }
+
+    private func exportOptionsSection(t: L10n) -> some View {
+        VStack(alignment: .leading, spacing: 11) {
+            // Row 1: Target FPS & Video Codec
+            HStack(spacing: 12) {
+                Text(t.exportTargetFpsLabel)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(.secondary)
+                    .fixedSize()
+
+                HStack(spacing: 5) {
+                    ForEach(ExportFpsMode.allCases) { mode in
+                        let selected = vm.exportFpsMode == mode
+                        Button {
+                            vm.exportFpsMode = mode
+                        } label: {
+                            Text(mode.label)
+                                .font(.system(size: 11.5, weight: selected ? .semibold : .medium, design: .rounded))
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 4.5)
+                                .background(selected ? MFTheme.pillActiveFill(colorScheme) : MFTheme.pillIdleFill(colorScheme))
+                                .foregroundColor(selected ? MFTheme.pillActiveText(colorScheme) : .primary)
+                                .cornerRadius(6)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(vm.isExporting)
+                    }
+                }
+
+                Spacer()
+
+                Text(t.exportCodecLabel)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(.secondary)
+                    .fixedSize()
+
+                HStack(spacing: 5) {
+                    ForEach(ExportCodec.allCases) { codec in
+                        let selected = vm.exportCodec == codec
+                        Button {
+                            vm.exportCodec = codec
+                        } label: {
+                            Text(codec.label)
+                                .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 4.5)
+                                .background(selected ? MFTheme.pillActiveFill(colorScheme) : MFTheme.pillIdleFill(colorScheme))
+                                .foregroundColor(selected ? MFTheme.pillActiveText(colorScheme) : .primary)
+                                .cornerRadius(6)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(vm.isExporting)
+                    }
+                }
+            }
+
+            Divider().opacity(0.45)
+
+            // Row 2: Container & Bitrate
+            HStack(spacing: 12) {
+                Text(t.exportContainerLabel)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(.secondary)
+                    .fixedSize()
+
+                HStack(spacing: 5) {
+                    ForEach(ExportContainer.allCases) { cont in
+                        let disabledMkv = (cont == .mkv && !vm.ffmpegAvailable)
+                        let selected = vm.exportContainer == cont
+                        Button {
+                            vm.exportContainer = cont
+                        } label: {
+                            Text(cont.label)
+                                .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 4.5)
+                                .background(selected ? MFTheme.pillActiveFill(colorScheme) : MFTheme.pillIdleFill(colorScheme))
+                                .foregroundColor(selected ? MFTheme.pillActiveText(colorScheme) : (disabledMkv ? .secondary.opacity(0.45) : .primary))
+                                .cornerRadius(6)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(vm.isExporting || disabledMkv)
+                    }
+                }
+
+                Spacer()
+
+                Text(t.exportBitrateLabel)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(.secondary)
+                    .fixedSize()
+
+                let bitrates: [(Double, String)] = [(0, t.exportBitrateAuto), (25, "25M"), (45, "45M"), (80, "80M")]
+                HStack(spacing: 5) {
+                    ForEach(bitrates, id: \.0) { pair in
+                        let selected = abs(vm.exportBitrateMbps - pair.0) < 0.5
+                        Button {
+                            vm.exportBitrateMbps = pair.0
+                        } label: {
+                            Text(pair.1)
+                                .font(.system(size: 11.5, weight: selected ? .semibold : .medium, design: .rounded))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4.5)
+                                .background(selected ? MFTheme.pillActiveFill(colorScheme) : MFTheme.pillIdleFill(colorScheme))
+                                .foregroundColor(selected ? MFTheme.pillActiveText(colorScheme) : .primary)
+                                .cornerRadius(6)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(vm.isExporting || vm.exportCodec == .prores)
+                    }
+                }
+            }
+
+            Divider().opacity(0.45)
+
+            // Row 3: Output Folder & Action Buttons
+            HStack(spacing: 8) {
+                Text(t.exportOutputDirLabel)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(.secondary)
+                    .fixedSize()
+
+                Button {
+                    vm.exportUseCustomDir = false
+                } label: {
+                    Text(t.exportSameAsSource)
+                        .font(.system(size: 11.5, weight: !vm.exportUseCustomDir ? .semibold : .medium))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4.5)
+                        .background(!vm.exportUseCustomDir ? MFTheme.pillActiveFill(colorScheme) : MFTheme.pillIdleFill(colorScheme))
+                        .foregroundColor(!vm.exportUseCustomDir ? MFTheme.pillActiveText(colorScheme) : .primary)
+                        .cornerRadius(6)
+                }
+                .buttonStyle(.plain)
+                .disabled(vm.isExporting)
+
+                Button {
+                    vm.pickExportFolder()
+                } label: {
+                    Text(vm.exportUseCustomDir ? (vm.exportCustomDir as NSString).lastPathComponent : t.exportCustomFolder)
+                        .font(.system(size: 11.5, weight: vm.exportUseCustomDir ? .semibold : .medium))
+                        .lineLimit(1)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4.5)
+                        .background(vm.exportUseCustomDir ? MFTheme.pillActiveFill(colorScheme) : MFTheme.pillIdleFill(colorScheme))
+                        .foregroundColor(vm.exportUseCustomDir ? MFTheme.pillActiveText(colorScheme) : .primary)
+                        .cornerRadius(6)
+                }
+                .buttonStyle(.plain)
+                .disabled(vm.isExporting)
+
+                Spacer()
+
+                if !vm.exportQueue.isEmpty {
+                    Button(t.exportClearQueue) {
+                        vm.clearExportQueue()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(vm.isExporting && vm.exportQueue.count <= 1)
+                }
+
+                if vm.isExporting {
+                    Button {
+                        vm.cancelBatchExport()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "stop.fill")
+                                .font(.system(size: 10.5))
+                            Text(t.exportStop)
+                                .font(.system(size: 12, weight: .semibold))
+                        }
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 6)
+                        .background(Color(red: 0.85, green: 0.28, blue: 0.28))
+                        .foregroundColor(.white)
+                        .cornerRadius(7)
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Button {
+                        vm.startBatchExport()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "play.fill")
+                                .font(.system(size: 10.5))
+                            Text(t.exportStart)
+                                .font(.system(size: 12, weight: .semibold))
+                        }
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 6)
+                        .background(vm.exportQueue.isEmpty ? MFTheme.pillIdleFill(colorScheme) : MFTheme.pillActiveFill(colorScheme))
+                        .foregroundColor(vm.exportQueue.isEmpty ? .secondary : MFTheme.pillActiveText(colorScheme))
+                        .cornerRadius(7)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(vm.exportQueue.isEmpty)
+                }
+            }
+        }
+        .padding(14)
+        .cardSurface(cornerRadius: 12)
+    }
+
+    // MARK: - Tab 3: Settings (A/B Test Mode + Startup & Hotkey + Player Integration)
 
     private func settingsTabView(t: L10n) -> some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -3550,6 +4673,56 @@ func dumpUISnapshots(to dir: String) {
             .environment(\.colorScheme, cs)
         renderHostingViewToPNG(setView, dark: isDark, path: "\(dir)/main_settings_\(suffix).png")
     }
+
+    // Offline Export Tab snapshots (Dark & Light, zh-Hans + en)
+    vm.ffmpegAvailable = true
+    vm.isExporting = true
+    vm.exportQueue = [
+        ExportQueueItem(
+            inputURL: URL(fileURLWithPath: "/Movies/Demo_4K_HDR10.mkv"),
+            outputURL: URL(fileURLWithPath: "/Movies/Demo_4K_HDR10_MacFrame_2x.mkv"),
+            state: .completed,
+            progress: 1.0,
+            speedFps: 184.0,
+            etaSeconds: 0.0,
+            framesIn: 1440,
+            framesOut: 2879,
+            isHdr: true
+        ),
+        ExportQueueItem(
+            inputURL: URL(fileURLWithPath: "/Movies/Anime_OP_1080p.mp4"),
+            outputURL: URL(fileURLWithPath: "/Movies/Anime_OP_1080p_MacFrame_2x.mp4"),
+            state: .running,
+            progress: 0.62,
+            speedFps: 318.0,
+            etaSeconds: 12.0,
+            framesIn: 900,
+            framesOut: 1799,
+            isHdr: false
+        ),
+        ExportQueueItem(
+            inputURL: URL(fileURLWithPath: "/Movies/Camera_Clip.mov"),
+            state: .pending
+        ),
+    ]
+    vm.selectedTab = .export
+    vm.selectedLanguage = .zhHans
+    for isDark in [true, false] {
+        let suffix = isDark ? "dark" : "light"
+        let cs: ColorScheme = isDark ? .dark : .light
+        let expView = ControlCenterView(vm: vm)
+            .background(Color(NSColor.windowBackgroundColor))
+            .environment(\.colorScheme, cs)
+        renderHostingViewToPNG(expView, dark: isDark, path: "\(dir)/main_export_\(suffix).png")
+    }
+    vm.selectedLanguage = .en
+    let expEnView = ControlCenterView(vm: vm)
+        .background(Color(NSColor.windowBackgroundColor))
+        .environment(\.colorScheme, .dark)
+    renderHostingViewToPNG(expEnView, dark: true, path: "\(dir)/main_export_en_dark.png")
+    vm.isExporting = false
+    vm.exportQueue = []
+    vm.selectedLanguage = .zhHans
 
     // Tooltip preview
     vm.selectedTab = .live

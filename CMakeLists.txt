@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "26.0" CACHE STRING "Minimum macOS version")
-project(MacFrame VERSION 0.4.0 LANGUAGES C CXX OBJC OBJCXX)
+project(MacFrame VERSION 0.6.0 LANGUAGES C CXX OBJC OBJCXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -63,6 +63,8 @@ target_compile_options(mfbench PRIVATE -fobjc-arc)
 target_link_libraries(mfbench PRIVATE
     macframe
     ${AVFOUNDATION_FW}
+    ${COREMEDIA_FW}
+    ${VIDEOTOOLBOX_FW}
 )
 
 # 3. Headless libmpv Integration Harness: mpvharness

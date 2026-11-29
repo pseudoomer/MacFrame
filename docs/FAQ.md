@@ -1,17 +1,24 @@
 # Frequently Asked Questions (FAQ)
 
-### Q: Why does MacFrame replace `libavfilter.12.dylib` inside IINA?
-Standard releases of IINA ship with an internal `libmpv` compiled without VapourSynth and without runtime native video filter plugins. By adding the `macframe` filter to a drop-in build of IINA's exact FFmpeg 9.0.1 `libavfilter.12.dylib`, MacFrame receives `AV_PIX_FMT_VIDEOTOOLBOX` hardware frames directly on the GPU with zero CPU copy-back and zero external runtime dependencies.
+### Q: Which media players are supported for real-time interpolation?
+MacFrame supports five players on Apple Silicon (macOS 26.0+):
+- **IINA** (via patched `libavfilter.12.dylib` + `mf_autohook`)
+- **mpv** CLI & `mpv.app` (via `macframe.lua` + `libavfilter.12.mpv.dylib`)
+- **VLC 3.0.x** (via native `libmacframe_plugin.dylib` video filter module)
+- **Jellyfin Media Player** (via `libavfilter.10.jellyfin.dylib` + `mf_autohook`)
+- **Plex Desktop** (via `libavfilter.8.plex.dylib` + `mf_autohook`, keeping Plex Transcoder untouched)
 
-### Q: Do I need to set `hwdec=auto-copy` like SVP 4 Mac?
-**No!** Keep IINA's default hardware decoding (`hwdec=videotoolbox` / `auto`). MacFrame operates directly on `CVPixelBuffer` hardware surfaces on the GPU.
+### Q: Do I need `hwdec=auto-copy` or VapourSynth/Python?
+**No.** Keep default VideoToolbox hardware decoding (`hwdec=videotoolbox` / `auto`). MacFrame binds `CVPixelBufferRef` (`NV12` and `P010` 10-bit HDR) directly to Metal textures on the GPU with zero CPU copy-back.
 
-### Q: What happens when IINA updates?
-By default, MacFrame installs a lightweight `LaunchAgent` that watches `/Applications/IINA.app/Contents/Frameworks` and automatically re-injects the engine using the self-contained payload inside `/Applications/MacFrame.app` whenever IINA updates (you can safely delete the downloaded zip folder after installation). You can also toggle **Auto-Reinject on Update** or click **Inject into IINA** manually inside `MacFrame.app`.
+### Q: Does MacFrame preserve 10-bit HDR10 / HLG colors and metadata?
+**Yes.** Both live playback and offline `Video Export` preserve 10-bit `P010` (`yuv420p10le`), `BT.2020` primaries/matrix, `SMPTE ST 2084 PQ` or `HLG` transfer functions, plus `ST 2086` Mastering Display Color Volume and `MaxCLL / MaxFALL` metadata.
 
-### Q: Do I need Xcode Command Line Tools or Homebrew to install a Release build?
-**No.** Prebuilt Release archives include both `libmacframe.dylib` and the patched universal `libavfilter.12.dylib`, and only rely on built-in macOS utilities.
+### Q: Why does Batch Video Export say "MP4/MOV Only" unless `ffmpeg` is installed?
+Native `.mp4`, `.mov`, and `.m4v` interpolation + lossless audio passthrough run 100% natively on macOS `AVAssetReader` and `AVAssetWriter` with zero external tools. When `ffmpeg` is present on your system (e.g. `brew install ffmpeg`), MacFrame automatically unlocks `.mkv` demuxing and lossless multi-audio / soft-subtitle (`.srt`, `.ass`, `.pgs`) stream remuxing.
 
-### Q: Which backend should I choose: `mflow` or `vtfrc`?
-- **`mflow` (Default)** is recommended for all real-time 120Hz playback: it runs in ~2.4 ms/frame at 1080p on Apple M4 (~468 fps throughput), has zero YUV↔RGB conversion overhead, and supports anime 2s/3s deduplication and preset tuning.
-- **`vtfrc`** uses Apple's VideoToolbox ML optical flow & frame rate conversion engine (`VTFrameRateConversionConfiguration`) combined with MacFrame's Artifact Guard. It requires macOS 15.4+ and is great for 60fps cinema playback or offline transcoding.
+### Q: How do I exit MacFrame completely when closing the main window hides the Dock icon?
+Closing the main window transitions `MacFrame.app` into silent menu bar mode so your Dock stays clean while global hotkey (`⌥⇧F`) and player IPC stay active. **Right-click** the MacFrame icon in the macOS menu bar and choose **Quit MacFrame**.
+
+### Q: What happens when a player updates?
+With **Auto-Reinject on Update** enabled in Settings, MacFrame's background `LaunchAgent` uses the self-contained payload inside `/Applications/MacFrame.app` to selectively re-inject any previously injected client that was overwritten by an app update.

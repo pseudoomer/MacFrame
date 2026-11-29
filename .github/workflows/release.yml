@@ -47,6 +47,7 @@ jobs:
           test -f dist/MacFrame.app/Contents/Resources/dist/libavfilter.8.plex.dylib
           test -f dist/MacFrame.app/Contents/Resources/dist/libmacframe_plugin.dylib
           test -f dist/MacFrame.app/Contents/Resources/dist/libmacframe.dylib
+          test -x dist/MacFrame.app/Contents/Helpers/mfbench
           test -x dist/MacFrame.app/Contents/Resources/installer/macframe-install.sh
           test -x dist/MacFrame.app/Contents/Resources/installer/macframe-clients.sh
           ./scripts/verify-abi.sh dist/libavfilter.12.dylib /Applications/IINA.app

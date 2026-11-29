@@ -2,19 +2,24 @@
 
 ## Overview
 
-MacFrame is split into four decoupled layers connected via zero-latency `mmap` shared memory (`~/Library/Application Support/MacFrame/ipc_state.bin`):
+MacFrame is organized into five decoupled layers linked via zero-latency `mmap` shared memory (`~/Library/Application Support/MacFrame/ipc_state.bin`, ABI v2):
 
-1. **`MacFrame.app` (`app/MacFrameApp.swift`)**: Standalone, self-contained native macOS GUI application (SwiftUI + AppKit + `MenuBarExtra`) for enabling/disabling interpolation in IINA, configuring the frame rate cap (`60 / 90 / 120 / 144 / 240 fps`) and target mode, tuning smoothness and artifact repair sliders in real time, monitoring live GPU telemetry, and one-click installing/restoring IINA. It embeds the installer scripts, IINA plugin, and prebuilt dylibs inside `Contents/Resources/` so it continues to work even after the downloaded archive folder is deleted.
-2. **`libmacframe.dylib` (`engine/`)**: Standalone Objective-C++20 + Metal Shading Language (MSL) interpolation engine with a strict, versioned C ABI (`engine/include/macframe/macframe.h`), shared-memory IPC layer (`engine/include/macframe/mf_ipc.h`), and in-process libmpv controller (`engine/src/mf_autohook.mm`).
-   - Hot-reloads smoothness, artifact repair, preset, backend, and feature guards on every frame when `ipc_state->config_seq` increments.
-   - `mf_autohook.mm` hooks IINA's Mach-O GOT entries for `libmpv` so MacFrame automatically attaches `@macframe:lavfi=[macframe=...]` without requiring manual filter setup or IINA plugins. When MacFrame is disabled, it snapshots and restores the user's original `hwdec`, `video-sync`, and `interpolation` properties so IINA runs 100% natively.
-3. **`vf_macframe.c` (`ffmpeg/`)**: Thin FFmpeg `libavfilter` hardware-aware filter (`FF_FILTER_FLAG_HWFRAME_AWARE`) that autoloads `libmacframe.dylib` via `dlopen`, passes `AV_PIX_FMT_VIDEOTOOLBOX` (`CVPixelBufferRef`) frames zero-copy, enforces `max_fps_cap`, and immediately switches to zero-overhead passthrough when `ipc_state->enabled == 0`.
-4. **`MacFrame.iinaplugin` (`iina-plugin/`)**: Lightweight optional IINA JavaScript companion plugin that adds a menu shortcut to open `MacFrame.app` and an on-screen live HUD (`Cmd+Shift+O`).
+1. **`MacFrame.app` (`app/MacFrameApp.swift`)**:
+   - Standalone macOS 26.0+ SwiftUI + AppKit control center (`Live Interpolation`, `Video Export`, `Settings`) with silent menu bar mode (`NSStatusItem` popover + right-click Quit `NSMenu` + automatic Dock icon hiding on window close), `SMAppService` Launch at Login, Carbon global hotkey (`⌥⇧F` + custom recorder), 8 languages, and adaptive Light/Dark monochrome design.
+   - Embeds all client libraries/plugins in `Contents/Resources/` and the offline `mfbench` binary in `Contents/Helpers/mfbench`.
 
-## Why Single-Dylib `libavfilter` Injection?
+2. **`libmacframe.dylib` (`engine/`)**:
+   - Objective-C++20 + Metal Shading Language (MSL) interpolation engine with a versioned C ABI (`MF_ABI_VERSION == 2` in `engine/include/macframe/macframe.h`).
+   - Supports `NV12` (8-bit SDR), `P010` (10-bit HDR10 PQ / HLG with `BT.2020`, `ST 2086`, and `MaxCLL/MaxFALL` attachment propagation), and `BGRA` surfaces zero-copy on Metal (`R16Float` pyramid + SIMD/FP16 optical flow + 4-way GPU A/B split renderer).
+   - `mf_autohook.mm` installs Mach-O GOT hooks (`mpv_create`, `mpv_initialize`, `mpv_wait_event`, `mpv_command`, `mpv_destroy`, `mpv_terminate_destroy`, with `VM_PROT_WRITE` handling for Qt apps) to attach/detach `@macframe:lavfi=[macframe=...]` dynamically without user configuration.
 
-IINA 1.5.x ships with `libmpv.2.dylib` compiled **without** VapourSynth (`vf_vapoursynth` is absent) and **with** `AV_PIX_FMT_VIDEOTOOLBOX` hardware interop enabled in `f_lavfi.c`. By building FFmpeg 9.0.1's `libavfilter.12.dylib` with the exact configure flags embedded in IINA's binary and linking directly against IINA's bundled sibling libraries (`libavutil.61.dylib`, `libavcodec.63.dylib`, etc.), MacFrame:
+3. **Client Filter Adapters (`ffmpeg/`, `vlc/`, `mpv/`)**:
+   - **`vf_macframe.c`**: Hardware-aware FFmpeg `libavfilter` filter (`FF_FILTER_FLAG_HWFRAME_AWARE`) compatible across FFmpeg 5.1 (`libavfilter.8.plex.dylib`), FFmpeg 7.1 (`libavfilter.10.jellyfin.dylib`), and FFmpeg 9.0 (`libavfilter.12.dylib` for IINA & `libavfilter.12.mpv.dylib` for mpv).
+   - **`macframe_vlc_plugin.c`**: Native VLC 3.0 `video filter` plugin operating directly on `CVPixelBufferRef` (`VLC_CODEC_CVPX_NV12` / `VLC_CODEC_CVPX_P010` / `VLC_CODEC_CVPX_UYVY`) with zero CPU readback.
+   - **`mpv/macframe.lua`**: Lightweight Lua runtime hook for standalone `mpv`, polling `live_config.json` and hot-reloading `@macframe` filter chains.
 
-- Requires **zero external dependencies** at runtime (no Homebrew, no Python, no VapourSynth, no Xcode Command Line Tools).
-- Preserves **100% zero-copy GPU execution** (`videotoolbox[nv12]` / `videotoolbox[p010]`).
-- Allows hot-swapping `libmacframe.dylib` when upgrading the algorithm without rebuilding FFmpeg.
+4. **Offline Export Engine (`tools/mfbench/main.mm`)**:
+   - `mfbench export` streams decoded `CVPixelBuffer` frames from `AVAssetReader` through `libmacframe` (`governor = 0`, `Q4` locked) to `AVAssetWriter` (`HEVC` Main10 AutoLevel / `H.264` / `ProRes 422`) with interleaved async `audioQueue` lossless audio passthrough for `.mp4`/`.mov`/`.m4v`, and optional `ffmpeg` remuxing for `.mkv` multi-audio & soft subtitles.
+
+5. **`MacFrame.iinaplugin` (`iina-plugin/`)**:
+   - Optional IINA companion plugin adding an in-player OSD (`Cmd+Shift+O`) and menu shortcut.

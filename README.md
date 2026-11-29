@@ -1,15 +1,33 @@
 # <img src="./docs/images/icon-1024.png" width="40" align="top" /> MacFrame
 
-[中文文档 (README.zh-CN.md)](./README.zh-CN.md) | [Architecture](./docs/ARCHITECTURE.md) | [Algorithm](./docs/ALGORITHM.md) | [FAQ](./docs/FAQ.md)
+[中文文档 (README.zh-CN.md)](./README.zh-CN.md) | [Architecture](./docs/ARCHITECTURE.md) | [Algorithm](./docs/ALGORITHM.md) | [Tuning](./docs/TUNING.md) | [FAQ](./docs/FAQ.md)
 
-**MacFrame** is an open-source real-time video frame interpolation tool for **M-series Macs** and **IINA**.
+**MacFrame** is an open-source GPU frame interpolation and offline video export suite for **Apple Silicon Macs**.
 
-Built natively on Metal and VideoToolbox, it requires no Python or VapourSynth setup and preserves IINA's hardware decoding pipeline. Once installed, standard IINA playback is interpolated in real time on the GPU, with a standalone `MacFrame.app` and menu bar dashboard for live control.
+Built natively on **Metal** and **VideoToolbox**, it delivers zero-copy real-time interpolation across **IINA, mpv, VLC, Jellyfin Media Player, and Plex Desktop** alongside a built-in **Batch Video Export** pipeline—preserving hardware decoding, **10-bit HDR (PQ / HLG)** metadata, and native audio/subtitle streams with zero Python or VapourSynth dependencies.
 
 <p align="center">
-  <img src="./docs/images/ui-main-en.png" width="62%" alt="MacFrame Control Center" />
-  <img src="./docs/images/ui-dashboard.png" width="33%" alt="MacFrame Menu Bar Dashboard" />
+  <img src="./docs/images/ui-main-en.png" width="63%" alt="MacFrame Control Center" />
+  <img src="./docs/images/ui-dashboard.png" width="32%" alt="MacFrame Menu Bar Popover" />
 </p>
+
+<p align="center">
+  <img src="./docs/images/ui-export-en.png" width="48%" alt="MacFrame Batch Video Export" />
+  <img src="./docs/images/ui-settings-zh.png" width="48%" alt="MacFrame Settings & Multi-Client Control" />
+</p>
+
+---
+
+## Feature Highlights
+
+| Area | Capabilities |
+|---|---|
+| **Multi-Client Live Interpolation** | One-click inject & lossless SHA-256 restore for **IINA**, **mpv** (CLI & `.app`), **VLC**, **Jellyfin Media Player**, and **Plex Desktop**, with custom path pickers and selective auto-reinject on updates. |
+| **Silent Menu Bar Mode & Auto-Start** | Native `SMAppService` Launch at Login, Dock icon auto-hide when closing the main window, left-click compact popover (`260pt`), and right-click Quit `NSMenu`. |
+| **Global Hotkey** | Default **`⌥⇧F`** toggles interpolation on the fly from any app (customizable in Settings). |
+| **10-bit HDR Pipeline** | Full `P010` 10-bit GPU processing with `BT.2020`, `ST 2084 PQ / HLG`, `ST 2086` mastering display, and `MaxCLL / MaxFALL` metadata passthrough. |
+| **4-Way A/B Split Comparison** | Real-time GPU split screen (**Left/Right, Right/Left, Top/Bottom, Bottom/Top**) with an interactive 10%–90% divider slider. |
+| **Offline Batch Video Export** | Dedicated **Video Export** tab & `mfbench export` CLI: **Q4** max quality locked, native `AVAssetReader`/`AVAssetWriter` lossless audio passthrough for MP4/MOV/M4V, plus automatic `ffmpeg` unlock for MKV multi-audio & soft-subtitle lossless remux. |
 
 ---
 
@@ -17,45 +35,32 @@ Built natively on Metal and VideoToolbox, it requires no Python or VapourSynth s
 
 ### 1. Install
 
-> Requirements: Apple Silicon (M1–M4), macOS 15.0+, and [IINA](https://iina.io/) 1.5.x. No Homebrew, Python, or Xcode Command Line Tools required.
+> Requirements: Apple Silicon (**M1–M4+**), **macOS 26.0+**. No Python, VapourSynth, or Xcode Command Line Tools required (optional `ffmpeg` unlocks MKV soft-subtitle batch export).
 
 **Option A: Drag-and-Drop DMG (Recommended)**
 1. Download the latest **`MacFrame-v*-macos.dmg`** from [Releases](https://github.com/pseudoomer/MacFrame/releases).
 2. Open the DMG and drag **`MacFrame.app`** into **`Applications`**.
-3. Launch **`MacFrame.app`**. Because the app is completely self-contained, it automatically injects the interpolation engine into `/Applications/IINA.app` and enables the update auto-reinject watcher on first launch (you can also click **Inject into IINA** manually at the bottom of the window).
+3. Launch **`MacFrame.app`**. Manage **IINA / mpv / VLC / Jellyfin Media Player / Plex Desktop** injection cleanly from **Settings → Player Integrations**.
 
-> **First-Launch Gatekeeper Note**: Since open-source builds are ad-hoc signed rather than Apple-notarized, if macOS blocks the first launch, run `xattr -dr com.apple.quarantine /Applications/MacFrame.app` once in Terminal (or allow it in **System Settings → Privacy & Security → Open Anyway**).
+> **First-Launch Gatekeeper Note**: Open-source builds are ad-hoc signed. If macOS prompts on first launch, run `xattr -dr com.apple.quarantine /Applications/MacFrame.app` once in Terminal or click **Open Anyway** in **System Settings → Privacy & Security**.
 
-**Option B: ZIP Archive (includes `Install MacFrame.command` & `mfbench` CLI)**
-- Download and extract `MacFrame-v*-macos.zip`, then double-click **`Install MacFrame.command`** to inject IINA, install `/Applications/MacFrame.app`, and launch it. You can safely delete the extracted folder afterwards.
+**Option B: ZIP Archive (includes CLI tools `mfbench` & `macframe-clients.sh`)**
+- Extract `MacFrame-v*-macos.zip` and double-click **`Install MacFrame.command`** to inject IINA and install `/Applications/MacFrame.app`.
 
-> To build from source instead, run `./scripts/build-ffmpeg-iina.sh /Applications/IINA.app && ./scripts/build-engine.sh && ./installer/macframe-install.sh /Applications/IINA.app` (and optionally `./scripts/build-dmg.sh` to build a DMG).
+> Build from source: `./scripts/build-ffmpeg-iina.sh /Applications/IINA.app && ./scripts/build-ffmpeg-clients.sh all && ./scripts/build-engine.sh`
 
-### 2. Use
-- Open any video in **IINA**; frame interpolation engages automatically.
-- Use the menu bar icon or **`MacFrame.app`** to adjust settings:
-  - **Master Switch**: Turning off interpolation immediately restores IINA's original playback settings.
-  - **Frame Rate Ceiling**: Select `60 / 90 / 120 / 144 / 240 fps` presets or set a custom limit.
-  - **Scene Presets & Tuning**: Switch between **Film / Anime / Sports / Custom**, or adjust motion smoothness and artifact suppression in real time without interrupting playback.
+### 2. Live Playback & Batch Export
+
+- **Real-Time Playback**: Play any SDR or 10-bit HDR video in an injected player. Toggle with **`⌥⇧F`** or via the menu bar popover, switch between `Display Sync / Fixed Cap / 2× Rate`, and tune presets live.
+- **Offline Video Export**:
+  - **GUI**: Switch to the **Video Export** tab, drag & drop files, pick target FPS (`2× / 60 / 120 / 144`), codec (`HEVC` auto 10-bit HDR / `H.264` / `ProRes`), and output container/folder.
+  - **CLI**:
+    ```bash
+    ./build/mfbench export input.mkv --output out_120fps.mkv --fps 120 --codec hevc --preset anime
+    ```
 
 ### 3. Uninstall
-Double-click **`Uninstall MacFrame.command`**, or click **Restore Original IINA** in `MacFrame.app`, to restore IINA to its original binary and code signature.
-
----
-
-## Key Features
-
-MacFrame combines a zero-copy GPU pipeline with dedicated guards against common frame interpolation artifacts:
-
-| Feature | Description |
-|---|---|
-| **Zero-Copy GPU Pipeline** | Runs Metal optical flow directly on hardware-decoded frames without CPU memory copy-back. |
-| **Halo Suppression** | Checks forward-backward flow consistency to mask occluded backgrounds around moving objects. |
-| **Scene-Cut Guard** | Detects camera cuts and flashes, falling back to clean source frames across scene boundaries. |
-| **Anime Dedup & Line Guard** | Reconstructs duplicated 2s/3s animation frames onto a uniform timeline while preventing double lines. |
-| **Static Logo & HUD Lock** | Locks stationary channel logos, scoreboards, and burned-in subtitles against background pull. |
-| **Letterbox Protection** | Detects cinema black bars and clamps motion vectors to keep borders clean and straight. |
-| **Adaptive Governor** | Monitors GPU frame time and scales search precision (`Q4..Q0`) under load to prevent dropped frames. |
+Click **Restore** next to any client inside **Settings**, or run `./installer/macframe-clients.sh uninstall <client>` / **`Uninstall MacFrame.command`** to verify SHA-256 checksums and restore original signed binaries.
 
 ---
 
@@ -63,10 +68,10 @@ MacFrame combines a zero-copy GPU pipeline with dedicated guards against common 
 
 | Test Case | Linear Blend | Apple VT-FRC | **MacFrame MF-Flow** |
 |---|---|---|---|
-| **Sub-Pixel Pan (PSNR / SSIM)** | 44.79 dB / 0.9968 | 54.74 dB / 0.9990 | **56.46 dB / 0.9992** |
-| **Occlusion + Static Logo (PSNR)** | 31.20 dB | 48.10 dB | **55.65 dB** |
-| **Real Video Held-Out (*Big Buck Bunny*)** | 44.98 dB / 0.9866 | 47.15 dB / 0.9868 | **47.72 dB / 0.9869** |
-| **1080p 24 → 120fps Throughput** | >1000 fps | ~105 fps | **468 fps (~2.5 ms/frame)** |
+| **Sub-Pixel Pan (PSNR / SSIM)** | 44.79 dB / 0.9968 | 54.74 dB / 0.9990 | **56.48 dB / 0.9992** |
+| **Occlusion + Static Logo (PSNR)** | 31.20 dB | 48.10 dB | **52.19+ dB** |
+| **10-bit P010 HDR10 Passthrough (PSNR)** | — | 62.04 dB | **63.29 dB** |
+| **1080p 24 → 120fps Throughput** | >1000 fps | ~105 fps | **~468 fps (~2.1–2.5 ms/frame)** |
 
 ---
 

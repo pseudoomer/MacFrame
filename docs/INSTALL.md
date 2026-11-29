@@ -1,43 +1,50 @@
 # Installation & Uninstallation Guide
 
 ## Requirements
-- **macOS 15.0+** on Apple Silicon (**M1 / M2 / M3 / M4**)
-  - *Note*: The `vtfrc` ML backend requires macOS 15.4+; the default `mflow` Metal backend works on macOS 15.0+.
-- **IINA 1.5.x** (bundled with FFmpeg 9.0.x `libavfilter.12.dylib`).
-- Prebuilt releases require **no Homebrew, no Python, no VapourSynth, and no Xcode Command Line Tools**.
+- **macOS 26.0+** on Apple Silicon (**M1 / M2 / M3 / M4+**)
+- Supported players (any combination):
+  - **IINA 1.5.x** (FFmpeg `libavfilter.12.dylib` + `mf_autohook` GOT hook)
+  - **mpv** (Homebrew CLI `/opt/homebrew/bin/mpv` or `mpv.app`, via `macframe.lua` + `libavfilter.12.mpv.dylib`)
+  - **VLC 3.0.x** (native `libmacframe_plugin.dylib` video filter module)
+  - **Jellyfin Media Player** (`libavfilter.10.jellyfin.dylib` + `mf_autohook`)
+  - **Plex Desktop** (`libavfilter.8.plex.dylib` + `mf_autohook`)
+- Prebuilt releases require **no Python, no VapourSynth, and no Xcode Command Line Tools**. Optional `ffmpeg` (`brew install ffmpeg`) unlocks `.mkv` soft-subtitle & multi-audio remuxing in Batch Video Export.
 
-## Installing into IINA (Out-of-Box Release)
+## Installing via `MacFrame.app` (Recommended)
 
-### Option A: DMG Installer (Recommended)
-1. Download the latest **`MacFrame-v*-macos.dmg`** from GitHub Releases and double-click to mount it.
-2. Drag **`MacFrame.app`** into **`Applications`**.
-3. Open **`MacFrame.app`** — because it embeds the prebuilt engine, patched `libavfilter.12.dylib`, and installer scripts, it automatically injects MacFrame into `/Applications/IINA.app` and enables the background auto-reinject watcher on launch.
-   - *First-launch Gatekeeper note*: If macOS warns that the app is not notarized, run `xattr -dr com.apple.quarantine /Applications/MacFrame.app` once in Terminal or click **Open Anyway** in **System Settings → Privacy & Security**.
+### Option A: DMG Installer
+1. Download **`MacFrame-v*-macos.dmg`** from GitHub Releases and drag **`MacFrame.app`** into **`Applications`**.
+2. Launch **`MacFrame.app`**. It bundles all client dylibs, Lua/VLC plugins, `mfbench` CLI helper, and installers inside `Contents/Resources/` and `Contents/Helpers/`.
+   - *First-launch Gatekeeper note*: Run `xattr -dr com.apple.quarantine /Applications/MacFrame.app` once in Terminal or click **Open Anyway** in **System Settings → Privacy & Security**.
+3. Open **Settings → Player Integrations** inside `MacFrame.app` to inject/restore any of the 5 supported players, set custom bundle/binary paths, or toggle automatic re-injection on player updates.
 
-### Option B: ZIP Archive (CLI & Script Installer)
-1. Download and extract `MacFrame-v*-macos.zip` from GitHub Releases.
-2. Double-click **`Install MacFrame.command`** (or run `./installer/macframe-install.sh /Applications/IINA.app`).
-3. **What the Installer Does**:
-   - Checks ABI & FFmpeg library compatibility (`scripts/verify-abi.sh`) against your IINA bundle before modifying anything.
-   - Backs up your original `libavfilter.12.dylib`, `IINA` binaries, and `_CodeSignature` to `~/Library/Application Support/MacFrame/backup/<IINA_VERSION>/` with SHA-256 verification.
-   - Installs `libmacframe.dylib` and the patched universal `libavfilter.12.dylib` into `IINA.app/Contents/Frameworks/`.
-   - Ad-hoc signs the updated binaries so macOS launch validation succeeds.
-   - Installs the optional HUD companion plugin (`io.github.pseudoomer.macframe.iinaplugin`) into IINA's plugins folder.
-   - Copies the self-contained **`MacFrame.app`** into `/Applications/MacFrame.app` (or `~/Applications/MacFrame.app`) and registers a background `LaunchAgent` that uses `/Applications/MacFrame.app` to auto-reinject when IINA updates.
-   - After installation, you can safely delete the extracted release folder.
+### Option B: CLI / ZIP Installer
+```bash
+# Legacy IINA shortcut
+./installer/macframe-install.sh /Applications/IINA.app
+
+# Unified multi-client CLI
+./installer/macframe-clients.sh status
+./installer/macframe-clients.sh install iina
+./installer/macframe-clients.sh install mpv
+./installer/macframe-clients.sh install vlc
+./installer/macframe-clients.sh install jellyfin
+./installer/macframe-clients.sh install plex
+```
+All backups (binaries, dylibs, `_CodeSignature`, entitlements, and SHA-256 manifests) are stored under `~/Library/Application Support/MacFrame/clients/<client>/backup/` so every client can be restored byte-for-byte.
 
 ## Building from Source
 
 ```bash
 ./scripts/build-ffmpeg-iina.sh /Applications/IINA.app
+./scripts/build-ffmpeg-clients.sh all
 ./scripts/build-engine.sh
-./installer/macframe-install.sh /Applications/IINA.app
 ```
 
 ## Uninstalling
-
-Double-click **`Uninstall MacFrame.command`**, click **Restore Original IINA** inside `MacFrame.app`, or run:
-```bash
-./installer/macframe-uninstall.sh /Applications/IINA.app
-```
-This removes the auto-reinject watcher and restores the original `libavfilter.12.dylib` and IINA's original Apple Developer ID signature byte-for-byte.
+- In `MacFrame.app`, click **Restore** next to any injected client.
+- Or via CLI:
+  ```bash
+  ./installer/macframe-clients.sh uninstall all
+  # or double-click Uninstall MacFrame.command
+  ```

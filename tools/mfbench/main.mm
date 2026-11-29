@@ -5,13 +5,19 @@
 #import <CoreMedia/CoreMedia.h>
 #import <CoreVideo/CoreVideo.h>
 #import <Foundation/Foundation.h>
+#import <VideoToolbox/VideoToolbox.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <memory>
 #include <string>
+#include <unistd.h>
 #include <vector>
 
 namespace {
@@ -480,6 +486,801 @@ static int cmd_perf(const char *path, double out_fps, const std::string &backend
     return 0;
 }
 
+struct ExportOptions {
+    std::string input_path;
+    std::string output_path;
+    std::string fps_spec = "2x";
+    std::string backend = "mflow";
+    std::string preset = "film";
+    std::string codec = "hevc"; // hevc | h264 | prores
+    double bitrate_mbps = 0.0;  // 0 = auto
+    float quality = 1.0f;
+    int has_guard = 0;
+    float guard = 0.72f;
+    int has_smoothness = 0;
+    float smoothness = 1.0f;
+    int has_scene = 0;
+    int scene_detect = 1;
+    int has_dedup = 0;
+    int dedup = 0;
+    int has_static_lock = 0;
+    int static_lock = 1;
+    int has_letterbox = 0;
+    int letterbox = 1;
+    bool progress_json = false;
+};
+
+static std::string lowercase_ext(const std::string &path) {
+    std::string ext = std::filesystem::path(path).extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return ext;
+}
+
+static std::string json_escape(const std::string &s) {
+    std::string out;
+    out.reserve(s.size() + 8);
+    for (char c : s) {
+        if (c == '\\') out += "\\\\";
+        else if (c == '"') out += "\\\"";
+        else if (c == '\n') out += "\\n";
+        else if (c == '\r') out += "\\r";
+        else out += c;
+    }
+    return out;
+}
+
+static void emit_error(bool json, const std::string &msg) {
+    if (json) {
+        printf("{\"event\":\"error\",\"message\":\"%s\"}\n", json_escape(msg).c_str());
+        fflush(stdout);
+    } else {
+        fprintf(stderr, "Error: %s\n", msg.c_str());
+    }
+}
+
+static std::string find_ffmpeg_bin() {
+    if (const char *envp = std::getenv("MACFRAME_FFMPEG_PATH")) {
+        if (std::strcmp(envp, "none") == 0) return "";
+        if (envp[0] && access(envp, X_OK) == 0) return envp;
+    }
+    const char *fixed[] = {"/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg"};
+    for (const char *p : fixed) {
+        if (access(p, X_OK) == 0) return p;
+    }
+    if (const char *path_env = std::getenv("PATH")) {
+        std::string all = path_env;
+        size_t pos = 0;
+        while (pos <= all.size()) {
+            size_t next = all.find(':', pos);
+            std::string dir = (next == std::string::npos) ? all.substr(pos) : all.substr(pos, next - pos);
+            if (!dir.empty()) {
+                std::string cand = dir + "/ffmpeg";
+                if (access(cand.c_str(), X_OK) == 0) return cand;
+            }
+            if (next == std::string::npos) break;
+            pos = next + 1;
+        }
+    }
+    return "";
+}
+
+static int run_tool(const std::string &exe, NSArray<NSString *> *args, std::string &err_out) {
+    @autoreleasepool {
+        NSTask *task = [[NSTask alloc] init];
+        task.executableURL = [NSURL fileURLWithPath:[NSString stringWithUTF8String:exe.c_str()]];
+        task.arguments = args;
+        NSPipe *errPipe = [NSPipe pipe];
+        task.standardOutput = [NSFileHandle fileHandleWithNullDevice];
+        task.standardError = errPipe;
+        NSError *launchErr = nil;
+        if (![task launchAndReturnError:&launchErr]) {
+            err_out = launchErr ? launchErr.localizedDescription.UTF8String : "Failed to launch process";
+            return -1;
+        }
+        [task waitUntilExit];
+        NSData *errData = [[errPipe fileHandleForReading] readDataToEndOfFile];
+        if (errData.length > 0) {
+            NSString *s = [[NSString alloc] initWithData:errData encoding:NSUTF8StringEncoding];
+            if (s) err_out = s.UTF8String;
+        }
+        return task.terminationStatus;
+    }
+}
+
+static double resolve_target_fps(const std::string &spec, double src_fps) {
+    if (spec.empty() || spec == "auto" || spec == "2x" || spec == "2.0x") {
+        return std::clamp(src_fps * 2.0, 1.0, 240.0);
+    }
+    if (spec.back() == 'x' || spec.back() == 'X') {
+        try {
+            double mult = std::stod(spec.substr(0, spec.size() - 1));
+            if (mult > 0.1) return std::clamp(src_fps * mult, 1.0, 240.0);
+        } catch (...) {}
+    }
+    try {
+        double f = std::stod(spec);
+        if (f > 1.0) return std::clamp(f, 1.0, 240.0);
+    } catch (...) {}
+    return std::clamp(src_fps * 2.0, 1.0, 240.0);
+}
+
+static AVAssetTrack *sync_first_track(AVAsset *asset, AVMediaType mediaType) {
+    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+    __block AVAssetTrack *found = nil;
+    [asset loadTracksWithMediaType:mediaType
+                 completionHandler:^(NSArray<AVAssetTrack *> *tracks, NSError *error) {
+                     (void)error;
+                     found = tracks.firstObject;
+                     dispatch_semaphore_signal(sem);
+                 }];
+    dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
+    return found;
+}
+
+static int cmd_export(const ExportOptions &opt) {
+    @autoreleasepool {
+        if (opt.input_path.empty() || opt.output_path.empty()) {
+            emit_error(opt.progress_json, "Both input path and --output path are required");
+            return 1;
+        }
+        NSFileManager *fm = [NSFileManager defaultManager];
+        NSString *inPath = [NSString stringWithUTF8String:opt.input_path.c_str()];
+        NSString *outPath = [NSString stringWithUTF8String:opt.output_path.c_str()];
+        if (![fm fileExistsAtPath:inPath]) {
+            emit_error(opt.progress_json, "Input file does not exist: " + opt.input_path);
+            return 1;
+        }
+
+        std::string in_ext = lowercase_ext(opt.input_path);
+        std::string out_ext = lowercase_ext(opt.output_path);
+        bool in_needs_remux = (in_ext == ".mkv" || in_ext == ".webm" || in_ext == ".ts" || in_ext == ".avi");
+        bool out_is_mkv = (out_ext == ".mkv");
+
+        if (opt.codec == "prores" && !out_is_mkv && out_ext != ".mov") {
+            emit_error(opt.progress_json, "Apple ProRes output requires .mov or .mkv container");
+            return 1;
+        }
+
+        std::string ffmpeg_bin;
+        if (in_needs_remux || out_is_mkv) {
+            ffmpeg_bin = find_ffmpeg_bin();
+            if (ffmpeg_bin.empty()) {
+                emit_error(opt.progress_json,
+                           "ffmpeg is required for MKV / container remux export (install via `brew install ffmpeg`).");
+                return 1;
+            }
+        }
+
+        NSString *outDir = [outPath stringByDeletingLastPathComponent];
+        if (outDir.length > 0 && ![fm fileExistsAtPath:outDir]) {
+            NSError *dirErr = nil;
+            if (![fm createDirectoryAtPath:outDir withIntermediateDirectories:YES attributes:nil error:&dirErr]) {
+                emit_error(opt.progress_json,
+                           std::string("Failed to create output directory: ") +
+                               (dirErr ? dirErr.localizedDescription.UTF8String : "unknown error"));
+                return 1;
+            }
+        }
+
+        std::string tmp_id = std::to_string((unsigned long)getpid()) + "_" +
+                             std::to_string((unsigned long)std::chrono::steady_clock::now().time_since_epoch().count());
+        NSString *tmpInMov = [NSTemporaryDirectory()
+            stringByAppendingPathComponent:[NSString stringWithFormat:@"mf_in_%s.mov", tmp_id.c_str()]];
+        NSString *tmpOutMov = [NSTemporaryDirectory()
+            stringByAppendingPathComponent:[NSString stringWithFormat:@"mf_out_%s.mov", tmp_id.c_str()]];
+        auto cleanup_temps = [&]() {
+            [fm removeItemAtPath:tmpInMov error:nil];
+            [fm removeItemAtPath:tmpOutMov error:nil];
+        };
+
+        NSString *readPath = inPath;
+        if (in_needs_remux) {
+            std::string ffErr;
+            int rc = run_tool(ffmpeg_bin,
+                              @[@"-y", @"-v", @"error", @"-i", inPath, @"-map", @"0:v:0", @"-c:v", @"copy", tmpInMov],
+                              ffErr);
+            if (rc != 0 || ![fm fileExistsAtPath:tmpInMov]) {
+                cleanup_temps();
+                emit_error(opt.progress_json, "ffmpeg demux failed for input: " + ffErr);
+                return 1;
+            }
+            readPath = tmpInMov;
+        }
+
+        bool use_ffmpeg_mux = (in_needs_remux || out_is_mkv);
+        NSString *writePath = use_ffmpeg_mux ? tmpOutMov : outPath;
+        AVFileType writeFileType = AVFileTypeQuickTimeMovie;
+        if (!use_ffmpeg_mux) {
+            if (out_ext == ".mp4") writeFileType = AVFileTypeMPEG4;
+            else if (out_ext == ".m4v") writeFileType = AVFileTypeAppleM4V;
+            else writeFileType = AVFileTypeQuickTimeMovie;
+        }
+
+        AVURLAsset *asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:readPath] options:nil];
+        AVAssetTrack *videoTrack = sync_first_track(asset, AVMediaTypeVideo);
+        if (!videoTrack) {
+            cleanup_temps();
+            emit_error(opt.progress_json, "No readable video track found in input");
+            return 1;
+        }
+
+        CMFormatDescriptionRef fmtDesc =
+            (__bridge CMFormatDescriptionRef)videoTrack.formatDescriptions.firstObject;
+        if (in_needs_remux && fmtDesc && CMFormatDescriptionGetMediaSubType(fmtDesc) == 'hev1') {
+            std::string ffErr;
+            if (run_tool(ffmpeg_bin,
+                         @[@"-y", @"-v", @"error", @"-i", inPath, @"-map", @"0:v:0", @"-c:v", @"copy", @"-tag:v", @"hvc1", tmpInMov],
+                         ffErr) == 0) {
+                asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:tmpInMov] options:nil];
+                AVAssetTrack *reloadedTrack = sync_first_track(asset, AVMediaTypeVideo);
+                if (reloadedTrack) {
+                    videoTrack = reloadedTrack;
+                    fmtDesc = (__bridge CMFormatDescriptionRef)videoTrack.formatDescriptions.firstObject;
+                }
+            }
+        }
+
+        AVAssetTrack *audioTrack = use_ffmpeg_mux ? nil : sync_first_track(asset, AVMediaTypeAudio);
+
+        double src_fps = videoTrack.nominalFrameRate > 1.0f ? (double)videoTrack.nominalFrameRate : 24.0;
+        double target_fps = resolve_target_fps(opt.fps_spec, src_fps);
+        double duration_s = CMTimeGetSeconds(asset.duration);
+        if (!std::isfinite(duration_s) || duration_s <= 0.0) {
+            duration_s = CMTimeGetSeconds(videoTrack.timeRange.duration);
+        }
+        if (!std::isfinite(duration_s) || duration_s <= 0.0) duration_s = 1.0;
+
+        bool is_pq = false;
+        bool is_hlg = false;
+        bool is_bt2020 = false;
+        int bpc = 8;
+        CFDataRef mdcv_data = nullptr;
+        CFDataRef clli_data = nullptr;
+        CFPropertyListRef ext_primaries = nullptr;
+        CFPropertyListRef ext_transfer = nullptr;
+        auto inspect_fmt = [&]() {
+            is_pq = false;
+            is_hlg = false;
+            is_bt2020 = false;
+            bpc = 8;
+            mdcv_data = nullptr;
+            clli_data = nullptr;
+            ext_primaries = nullptr;
+            ext_transfer = nullptr;
+            if (fmtDesc) {
+                ext_primaries = CMFormatDescriptionGetExtension(fmtDesc, kCMFormatDescriptionExtension_ColorPrimaries);
+                ext_transfer = CMFormatDescriptionGetExtension(fmtDesc, kCMFormatDescriptionExtension_TransferFunction);
+                mdcv_data = (CFDataRef)CMFormatDescriptionGetExtension(fmtDesc, kCMFormatDescriptionExtension_MasteringDisplayColorVolume);
+                clli_data = (CFDataRef)CMFormatDescriptionGetExtension(fmtDesc, kCMFormatDescriptionExtension_ContentLightLevelInfo);
+                CFNumberRef bpcRef = (CFNumberRef)CMFormatDescriptionGetExtension(fmtDesc, kCMFormatDescriptionExtension_BitsPerComponent);
+                if (bpcRef) CFNumberGetValue(bpcRef, kCFNumberIntType, &bpc);
+                if (ext_transfer && CFEqual(ext_transfer, kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ)) is_pq = true;
+                if (ext_transfer && CFEqual(ext_transfer, kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG)) is_hlg = true;
+                if (ext_primaries && CFEqual(ext_primaries, kCMFormatDescriptionColorPrimaries_ITU_R_2020)) is_bt2020 = true;
+            }
+        };
+        inspect_fmt();
+
+        auto create_video_reader = [&](AVAssetReader **outReader, AVAssetReaderTrackOutput **outOutput,
+                                       CMSampleBufferRef *outFirst, NSError **outErr) -> bool {
+            bool want_10bit = (is_pq || is_hlg || is_bt2020 || bpc >= 10);
+            OSType decode_pixfmt = want_10bit ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+                                              : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+            AVAssetReader *r = [[AVAssetReader alloc] initWithAsset:asset error:outErr];
+            if (!r) return false;
+            NSDictionary *videoOutSettings = @{
+                (id)kCVPixelBufferPixelFormatTypeKey : @(decode_pixfmt),
+                (id)kCVPixelBufferMetalCompatibilityKey : @YES,
+                (id)kCVPixelBufferIOSurfacePropertiesKey : @{}
+            };
+            AVAssetReaderTrackOutput *vo =
+                [[AVAssetReaderTrackOutput alloc] initWithTrack:videoTrack outputSettings:videoOutSettings];
+            vo.alwaysCopiesSampleData = NO;
+            if (![r canAddOutput:vo]) return false;
+            [r addOutput:vo];
+            if (![r startReading]) {
+                if (outErr) *outErr = r.error;
+                return false;
+            }
+            CMSampleBufferRef fs = [vo copyNextSampleBuffer];
+            if (!fs) {
+                if (outErr) *outErr = r.error;
+                [r cancelReading];
+                return false;
+            }
+            *outReader = r;
+            *outOutput = vo;
+            *outFirst = fs;
+            return true;
+        };
+
+        NSError *readerErr = nil;
+        AVAssetReader *reader = nil;
+        AVAssetReaderTrackOutput *videoOut = nil;
+        CMSampleBufferRef firstSample = nullptr;
+        if (!create_video_reader(&reader, &videoOut, &firstSample, &readerErr) && in_needs_remux) {
+            // Fallback for MKV codecs AVAssetReader cannot natively decode (e.g. VP9/AV1/MPEG-2).
+            std::string ffErr;
+            if (run_tool(ffmpeg_bin,
+                         @[@"-y", @"-v", @"error", @"-i", inPath, @"-map", @"0:v:0",
+                           @"-c:v", @"prores_videotoolbox", @"-profile:v", @"hq", tmpInMov],
+                         ffErr) == 0) {
+                asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:tmpInMov] options:nil];
+                AVAssetTrack *reloadedTrack = sync_first_track(asset, AVMediaTypeVideo);
+                if (reloadedTrack) {
+                    videoTrack = reloadedTrack;
+                    fmtDesc = (__bridge CMFormatDescriptionRef)videoTrack.formatDescriptions.firstObject;
+                    inspect_fmt();
+                    readerErr = nil;
+                    create_video_reader(&reader, &videoOut, &firstSample, &readerErr);
+                }
+            }
+        }
+        if (!reader || !videoOut || !firstSample) {
+            cleanup_temps();
+            emit_error(opt.progress_json,
+                       std::string("AVAssetReader failed to decode video: ") +
+                           (readerErr ? readerErr.localizedDescription.UTF8String : "unsupported stream"));
+            return 1;
+        }
+
+        // Separate reader for audio passthrough so AVAssetWriter interleaving stays deadlock-free.
+        AVAssetReader *audioReader = nil;
+        AVAssetReaderTrackOutput *audioOut = nil;
+        if (audioTrack) {
+            NSError *arErr = nil;
+            audioReader = [[AVAssetReader alloc] initWithAsset:asset error:&arErr];
+            if (audioReader) {
+                audioOut = [[AVAssetReaderTrackOutput alloc] initWithTrack:audioTrack outputSettings:nil];
+                audioOut.alwaysCopiesSampleData = NO;
+                if ([audioReader canAddOutput:audioOut]) {
+                    [audioReader addOutput:audioOut];
+                } else {
+                    audioOut = nil;
+                    audioReader = nil;
+                }
+            }
+        }
+        CVImageBufferRef firstImg = CMSampleBufferGetImageBuffer(firstSample);
+        if (!firstImg) {
+            CFRelease(firstSample);
+            [reader cancelReading];
+            cleanup_temps();
+            emit_error(opt.progress_json, "First sample buffer contains no pixel buffer");
+            return 1;
+        }
+
+        CVPixelBufferRef firstPB = (CVPixelBufferRef)firstImg;
+        int width = (int)CVPixelBufferGetWidth(firstPB);
+        int height = (int)CVPixelBufferGetHeight(firstPB);
+        OSType actual_pixfmt = CVPixelBufferGetPixelFormatType(firstPB);
+        bool is_10bit = (actual_pixfmt == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange);
+
+        // Fallback color inspection from decoded CVPixelBuffer attachments if format description omitted them.
+        if (!ext_transfer) {
+            ext_transfer = CVBufferCopyAttachment(firstPB, kCVImageBufferTransferFunctionKey, nullptr);
+            if (ext_transfer && CFEqual(ext_transfer, kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ)) is_pq = true;
+            if (ext_transfer && CFEqual(ext_transfer, kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG)) is_hlg = true;
+        }
+        if (!ext_primaries) {
+            ext_primaries = CVBufferCopyAttachment(firstPB, kCVImageBufferColorPrimariesKey, nullptr);
+            if (ext_primaries && CFEqual(ext_primaries, kCMFormatDescriptionColorPrimaries_ITU_R_2020)) is_bt2020 = true;
+        }
+        if (!mdcv_data) {
+            mdcv_data = (CFDataRef)CVBufferCopyAttachment(firstPB, kCVImageBufferMasteringDisplayColorVolumeKey, nullptr);
+        }
+        if (!clli_data) {
+            clli_data = (CFDataRef)CVBufferCopyAttachment(firstPB, kCVImageBufferContentLightLevelInfoKey, nullptr);
+        }
+
+        if (opt.codec == "h264" && (is_10bit || is_pq || is_hlg)) {
+            CFRelease(firstSample);
+            [reader cancelReading];
+            cleanup_temps();
+            emit_error(opt.progress_json, "H.264 encoder is 8-bit only; select HEVC or ProRes for 10-bit/HDR sources");
+            return 1;
+        }
+
+        [fm removeItemAtPath:writePath error:nil];
+        NSError *writerErr = nil;
+        AVAssetWriter *writer = [[AVAssetWriter alloc] initWithURL:[NSURL fileURLWithPath:writePath]
+                                                          fileType:writeFileType
+                                                             error:&writerErr];
+        if (!writer) {
+            CFRelease(firstSample);
+            [reader cancelReading];
+            cleanup_temps();
+            emit_error(opt.progress_json,
+                       std::string("Failed to initialize AVAssetWriter: ") +
+                           (writerErr ? writerErr.localizedDescription.UTF8String : "unknown"));
+            return 1;
+        }
+
+        AVVideoCodecType avCodec = AVVideoCodecTypeHEVC;
+        if (opt.codec == "h264") avCodec = AVVideoCodecTypeH264;
+        else if (opt.codec == "prores") avCodec = is_10bit ? AVVideoCodecTypeAppleProRes422HQ : AVVideoCodecTypeAppleProRes422;
+
+        NSMutableDictionary *videoSettings = [@{
+            AVVideoCodecKey : avCodec,
+            AVVideoWidthKey : @(width),
+            AVVideoHeightKey : @(height)
+        } mutableCopy];
+
+        if (opt.codec != "prores") {
+            long long bitrate_bps = 0;
+            if (opt.bitrate_mbps > 0.1) {
+                bitrate_bps = llround(opt.bitrate_mbps * 1000000.0);
+            } else {
+                double bits_per_pixel_factor = (opt.codec == "hevc") ? (is_10bit ? 0.13 : 0.10) : 0.16;
+                bitrate_bps = llround((double)width * (double)height * target_fps * bits_per_pixel_factor);
+                bitrate_bps = std::clamp(bitrate_bps, 6000000LL, 120000000LL);
+            }
+            NSMutableDictionary *compProps = [@{
+                AVVideoAverageBitRateKey : @(bitrate_bps),
+                AVVideoExpectedSourceFrameRateKey : @(target_fps)
+            } mutableCopy];
+            if (opt.codec == "hevc" && (is_10bit || is_pq || is_hlg)) {
+                compProps[(id)kVTCompressionPropertyKey_ProfileLevel] =
+                    (__bridge id)kVTProfileLevel_HEVC_Main10_AutoLevel;
+            }
+            if (opt.codec == "hevc" && mdcv_data) {
+                compProps[(id)kVTCompressionPropertyKey_MasteringDisplayColorVolume] = (__bridge NSData *)mdcv_data;
+            }
+            if (opt.codec == "hevc" && clli_data) {
+                compProps[(id)kVTCompressionPropertyKey_ContentLightLevelInfo] = (__bridge NSData *)clli_data;
+            }
+            videoSettings[AVVideoCompressionPropertiesKey] = compProps;
+        }
+
+        NSMutableDictionary *colorProps = [NSMutableDictionary dictionary];
+        if (is_pq || is_hlg || is_bt2020) {
+            colorProps[AVVideoColorPrimariesKey] = AVVideoColorPrimaries_ITU_R_2020;
+            colorProps[AVVideoYCbCrMatrixKey] = AVVideoYCbCrMatrix_ITU_R_2020;
+            if (is_pq) colorProps[AVVideoTransferFunctionKey] = AVVideoTransferFunction_SMPTE_ST_2084_PQ;
+            else if (is_hlg) colorProps[AVVideoTransferFunctionKey] = AVVideoTransferFunction_ITU_R_2100_HLG;
+            else colorProps[AVVideoTransferFunctionKey] = AVVideoTransferFunction_ITU_R_709_2;
+        } else {
+            colorProps[AVVideoColorPrimariesKey] = AVVideoColorPrimaries_ITU_R_709_2;
+            colorProps[AVVideoYCbCrMatrixKey] = AVVideoYCbCrMatrix_ITU_R_709_2;
+            colorProps[AVVideoTransferFunctionKey] = AVVideoTransferFunction_ITU_R_709_2;
+        }
+        videoSettings[AVVideoColorPropertiesKey] = colorProps;
+
+        AVAssetWriterInput *videoIn =
+            [[AVAssetWriterInput alloc] initWithMediaType:AVMediaTypeVideo outputSettings:videoSettings];
+        videoIn.expectsMediaDataInRealTime = NO;
+        videoIn.transform = videoTrack.preferredTransform;
+
+        NSDictionary *adaptorAttrs = @{
+            (id)kCVPixelBufferPixelFormatTypeKey : @(actual_pixfmt),
+            (id)kCVPixelBufferWidthKey : @(width),
+            (id)kCVPixelBufferHeightKey : @(height)
+        };
+        AVAssetWriterInputPixelBufferAdaptor *adaptor =
+            [[AVAssetWriterInputPixelBufferAdaptor alloc] initWithAssetWriterInput:videoIn
+                                                       sourcePixelBufferAttributes:adaptorAttrs];
+
+        if (![writer canAddInput:videoIn]) {
+            CFRelease(firstSample);
+            [reader cancelReading];
+            cleanup_temps();
+            emit_error(opt.progress_json, "AVAssetWriter rejected output video settings");
+            return 1;
+        }
+        [writer addInput:videoIn];
+
+        AVAssetWriterInput *audioIn = nil;
+        if (audioOut && audioTrack) {
+            CMFormatDescriptionRef afmt =
+                (__bridge CMFormatDescriptionRef)audioTrack.formatDescriptions.firstObject;
+            AVAssetWriterInput *cand =
+                [[AVAssetWriterInput alloc] initWithMediaType:AVMediaTypeAudio
+                                               outputSettings:nil
+                                             sourceFormatHint:afmt];
+            cand.expectsMediaDataInRealTime = NO;
+            if ([writer canAddInput:cand] && [audioReader startReading]) {
+                [writer addInput:cand];
+                audioIn = cand;
+            } else {
+                [audioReader cancelReading];
+                audioReader = nil;
+                audioOut = nil;
+            }
+        }
+
+        if (![writer startWriting]) {
+            CFRelease(firstSample);
+            [reader cancelReading];
+            if (audioReader) [audioReader cancelReading];
+            cleanup_temps();
+            emit_error(opt.progress_json,
+                       std::string("AVAssetWriter failed to start: ") +
+                           (writer.error ? writer.error.localizedDescription.UTF8String : "unknown"));
+            return 1;
+        }
+
+        CMTime firstPTS = CMSampleBufferGetPresentationTimeStamp(firstSample);
+        double first_pts_s = CMTimeGetSeconds(firstPTS);
+        if (!std::isfinite(first_pts_s)) first_pts_s = 0.0;
+        [writer startSessionAtSourceTime:CMTimeMakeWithSeconds(first_pts_s, 600000)];
+
+        mf_config cfg;
+        mf_config_init_default(&cfg, parse_preset(opt.preset));
+        cfg.width = width;
+        cfg.height = height;
+        cfg.cv_pixel_format = actual_pixfmt;
+        cfg.in_fps = src_fps;
+        cfg.out_fps = target_fps;
+        cfg.backend = parse_backend(opt.backend);
+        cfg.quality = std::clamp(opt.quality, 0.0f, 1.0f);
+        if (opt.has_guard) cfg.artifact_guard = std::clamp(opt.guard, 0.0f, 1.0f);
+        if (opt.has_smoothness) cfg.smoothness = std::clamp(opt.smoothness, 0.0f, 1.0f);
+        if (opt.has_scene) cfg.scene_detect = opt.scene_detect ? 1 : 0;
+        if (opt.has_dedup) cfg.dedup = opt.dedup ? 1 : 0;
+        if (opt.has_static_lock) cfg.static_lock = opt.static_lock ? 1 : 0;
+        if (opt.has_letterbox) cfg.letterbox_guard = opt.letterbox ? 1 : 0;
+        cfg.governor = 0; // Export mode always locks Q4 maximum quality (offline, never degrades).
+        cfg.debug_osd = 0;
+        cfg.ab_mode = MF_AB_OFF;
+
+        char errbuf[256] = {0};
+        mf_engine *eng = mf_engine_create(&cfg, errbuf, sizeof(errbuf));
+        if (!eng) {
+            CFRelease(firstSample);
+            [reader cancelReading];
+            if (audioReader) [audioReader cancelReading];
+            [writer cancelWriting];
+            cleanup_temps();
+            emit_error(opt.progress_json, std::string("mf_engine_create failed: ") + errbuf);
+            return 1;
+        }
+        mf_engine_enable_ipc(eng, 0);
+
+        if (opt.progress_json) {
+            printf("{\"event\":\"start\",\"width\":%d,\"height\":%d,\"src_fps\":%.3f,\"target_fps\":%.3f,"
+                   "\"duration_s\":%.3f,\"hdr\":%d,\"codec\":\"%s\"}\n",
+                   width, height, src_fps, target_fps, duration_s, (is_pq || is_hlg) ? 1 : 0, opt.codec.c_str());
+            fflush(stdout);
+        } else {
+            printf("MacFrame Export: %s -> %s (%dx%d, %.2f -> %.2f fps, %s, %s, Q4 locked)\n",
+                   opt.input_path.c_str(), opt.output_path.c_str(), width, height, src_fps, target_fps,
+                   opt.codec.c_str(), is_pq ? "HDR10/PQ" : (is_hlg ? "HLG" : (is_10bit ? "10-bit" : "8-bit SDR")));
+        }
+
+        auto t_start = std::chrono::steady_clock::now();
+        auto t_last_report = t_start;
+        uint64_t frames_in = 0;
+        uint64_t frames_out = 0;
+        CMTime last_written_pts = kCMTimeInvalid;
+        auto write_failed = std::make_shared<std::atomic<bool>>(false);
+        std::string write_err_msg;
+
+        dispatch_semaphore_t audioDoneSem = dispatch_semaphore_create(0);
+        __block bool audioSignaled = false;
+        if (audioIn && audioOut) {
+            dispatch_queue_t audioQueue = dispatch_queue_create("macframe.export.audio", DISPATCH_QUEUE_SERIAL);
+            [audioIn requestMediaDataWhenReadyOnQueue:audioQueue
+                                           usingBlock:^{
+                if (audioSignaled) return;
+                while (audioIn.readyForMoreMediaData) {
+                    if (write_failed->load() || writer.status == AVAssetWriterStatusFailed ||
+                        writer.status == AVAssetWriterStatusCancelled) {
+                        [audioIn markAsFinished];
+                        audioSignaled = true;
+                        dispatch_semaphore_signal(audioDoneSem);
+                        return;
+                    }
+                    CMSampleBufferRef abuf = [audioOut copyNextSampleBuffer];
+                    if (abuf) {
+                        BOOL ok = [audioIn appendSampleBuffer:abuf];
+                        CFRelease(abuf);
+                        if (!ok) {
+                            write_failed->store(true);
+                            [audioIn markAsFinished];
+                            audioSignaled = true;
+                            dispatch_semaphore_signal(audioDoneSem);
+                            return;
+                        }
+                    } else {
+                        [audioIn markAsFinished];
+                        audioSignaled = true;
+                        dispatch_semaphore_signal(audioDoneSem);
+                        return;
+                    }
+                }
+            }];
+        } else {
+            audioSignaled = true;
+            dispatch_semaphore_signal(audioDoneSem);
+        }
+
+        auto drain_pulled_frames = [&]() {
+            CVPixelBufferRef outPB = nullptr;
+            double out_pts_s = 0.0;
+            while (!write_failed->load() && mf_engine_pull(eng, &outPB, &out_pts_s) == MF_OK) {
+                if (mdcv_data && !CVBufferHasAttachment(outPB, kCVImageBufferMasteringDisplayColorVolumeKey)) {
+                    CVBufferSetAttachment(outPB, kCVImageBufferMasteringDisplayColorVolumeKey, mdcv_data,
+                                          kCVAttachmentMode_ShouldPropagate);
+                }
+                if (clli_data && !CVBufferHasAttachment(outPB, kCVImageBufferContentLightLevelInfoKey)) {
+                    CVBufferSetAttachment(outPB, kCVImageBufferContentLightLevelInfoKey, clli_data,
+                                          kCVAttachmentMode_ShouldPropagate);
+                }
+
+                CMTime pts = CMTimeMakeWithSeconds(out_pts_s, 600000);
+                if (CMTIME_IS_VALID(last_written_pts) && CMTimeCompare(pts, last_written_pts) <= 0) {
+                    pts = CMTimeAdd(last_written_pts, CMTimeMake(1, 600000));
+                }
+
+                while (!videoIn.readyForMoreMediaData) {
+                    if (write_failed->load() || writer.status == AVAssetWriterStatusFailed ||
+                        writer.status == AVAssetWriterStatusCancelled) {
+                        write_failed->store(true);
+                        if (write_err_msg.empty()) {
+                            write_err_msg = writer.error ? writer.error.localizedDescription.UTF8String : "writer failed";
+                        }
+                        break;
+                    }
+                    [NSThread sleepForTimeInterval:0.002];
+                }
+                if (!write_failed->load()) {
+                    if (![adaptor appendPixelBuffer:outPB withPresentationTime:pts]) {
+                        write_failed->store(true);
+                        write_err_msg = writer.error ? writer.error.localizedDescription.UTF8String : "appendPixelBuffer failed";
+                    } else {
+                        last_written_pts = pts;
+                        frames_out++;
+                    }
+                }
+                CVPixelBufferRelease(outPB);
+                outPB = nullptr;
+            }
+        };
+
+        // Process first frame + remaining frames.
+        CMSampleBufferRef sb = firstSample;
+        double last_in_pts_s = first_pts_s - (1.0 / src_fps);
+        while (sb && !write_failed->load()) {
+            CVImageBufferRef img = CMSampleBufferGetImageBuffer(sb);
+            if (img) {
+                CMTime pts = CMSampleBufferGetPresentationTimeStamp(sb);
+                double pts_s = CMTimeGetSeconds(pts);
+                if (!std::isfinite(pts_s) || pts_s <= last_in_pts_s) {
+                    pts_s = last_in_pts_s + (1.0 / src_fps);
+                }
+                last_in_pts_s = pts_s;
+                mf_engine_push(eng, (CVPixelBufferRef)img, pts_s);
+                frames_in++;
+                drain_pulled_frames();
+
+                auto now = std::chrono::steady_clock::now();
+                double since_report = std::chrono::duration<double>(now - t_last_report).count();
+                if (since_report >= 0.25) {
+                    t_last_report = now;
+                    double elapsed = std::max(0.001, std::chrono::duration<double>(now - t_start).count());
+                    double prog = std::clamp((pts_s - first_pts_s) / std::max(duration_s, 0.001), 0.0, 0.99);
+                    double fps_speed = (double)frames_out / elapsed;
+                    double eta_s = (prog > 0.01) ? (elapsed * (1.0 - prog) / prog) : 0.0;
+                    if (opt.progress_json) {
+                        printf("{\"event\":\"progress\",\"progress\":%.4f,\"frames_in\":%llu,\"frames_out\":%llu,"
+                               "\"fps\":%.2f,\"eta_s\":%.1f}\n",
+                               prog, frames_in, frames_out, fps_speed, eta_s);
+                        fflush(stdout);
+                    }
+                }
+            }
+            CFRelease(sb);
+            sb = [videoOut copyNextSampleBuffer];
+        }
+        if (sb) CFRelease(sb);
+
+        if (!write_failed->load()) {
+            mf_engine_flush(eng);
+            drain_pulled_frames();
+        }
+
+        mf_stats st{};
+        mf_engine_get_stats(eng, &st);
+        mf_engine_destroy(eng);
+
+        if (write_failed->load()) {
+            [reader cancelReading];
+            if (audioReader) [audioReader cancelReading];
+            [writer cancelWriting];
+            dispatch_semaphore_wait(audioDoneSem, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC));
+            cleanup_temps();
+            if (write_err_msg.empty()) {
+                write_err_msg = writer.error ? writer.error.localizedDescription.UTF8String : "audio/video append failed";
+            }
+            emit_error(opt.progress_json, "Export failed during encoding: " + write_err_msg);
+            return 1;
+        }
+
+        [videoIn markAsFinished];
+        dispatch_semaphore_wait(audioDoneSem, DISPATCH_TIME_FOREVER);
+        dispatch_semaphore_t finSem = dispatch_semaphore_create(0);
+        [writer finishWritingWithCompletionHandler:^{
+            dispatch_semaphore_signal(finSem);
+        }];
+        dispatch_semaphore_wait(finSem, DISPATCH_TIME_FOREVER);
+
+        if (writer.status != AVAssetWriterStatusCompleted) {
+            cleanup_temps();
+            emit_error(opt.progress_json,
+                       std::string("AVAssetWriter finish failed: ") +
+                           (writer.error ? writer.error.localizedDescription.UTF8String : "unknown"));
+            return 1;
+        }
+
+        if (use_ffmpeg_mux) {
+            std::string ffErr;
+            [fm removeItemAtPath:outPath error:nil];
+            NSArray<NSString *> *muxArgs = nil;
+            if (out_is_mkv) {
+                muxArgs = @[
+                    @"-y", @"-v", @"error",
+                    @"-i", tmpOutMov,
+                    @"-i", inPath,
+                    @"-map", @"0:v:0",
+                    @"-map", @"1:a?",
+                    @"-map", @"1:s?",
+                    @"-map", @"1:t?",
+                    @"-c", @"copy",
+                    outPath
+                ];
+            } else {
+                muxArgs = @[
+                    @"-y", @"-v", @"error",
+                    @"-i", tmpOutMov,
+                    @"-i", inPath,
+                    @"-map", @"0:v:0",
+                    @"-map", @"1:a?",
+                    @"-c", @"copy",
+                    outPath
+                ];
+            }
+            int rc = run_tool(ffmpeg_bin, muxArgs, ffErr);
+            if (rc != 0 && !out_is_mkv) {
+                // Retry MP4 mux re-encoding audio to AAC if original audio track is incompatible with MP4.
+                muxArgs = @[
+                    @"-y", @"-v", @"error",
+                    @"-i", tmpOutMov,
+                    @"-i", inPath,
+                    @"-map", @"0:v:0",
+                    @"-map", @"1:a?",
+                    @"-c:v", @"copy",
+                    @"-c:a", @"aac",
+                    @"-b:a", @"256k",
+                    outPath
+                ];
+                ffErr.clear();
+                rc = run_tool(ffmpeg_bin, muxArgs, ffErr);
+            }
+            if (rc != 0 || ![fm fileExistsAtPath:outPath]) {
+                cleanup_temps();
+                emit_error(opt.progress_json, "ffmpeg mux failed: " + ffErr);
+                return 1;
+            }
+        }
+
+        cleanup_temps();
+        double wall_s = std::max(0.001, std::chrono::duration<double>(std::chrono::steady_clock::now() - t_start).count());
+        if (opt.progress_json) {
+            printf("{\"event\":\"done\",\"progress\":1.0,\"frames_in\":%llu,\"frames_out\":%llu,"
+                   "\"wall_s\":%.2f,\"fps\":%.2f,\"hdr\":%d,\"output\":\"%s\"}\n",
+                   frames_in, frames_out, wall_s, (double)frames_out / wall_s, st.is_hdr,
+                   json_escape(opt.output_path).c_str());
+            fflush(stdout);
+        } else {
+            printf("  Done: %llu -> %llu frames in %.2fs (%.1f fps) | HDR=%d | Output: %s\n",
+                   frames_in, frames_out, wall_s, (double)frames_out / wall_s, st.is_hdr,
+                   opt.output_path.c_str());
+        }
+        return 0;
+    }
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -487,7 +1288,11 @@ int main(int argc, char **argv) {
         printf("Usage:\n"
                "  mfbench synth\n"
                "  mfbench eval <video.mp4> [--backend mflow|vtfrc|blend] [--preset film|anime|sports] [--pairs N]\n"
-               "  mfbench perf <video.mp4> [--fps 120] [--backend mflow|vtfrc] [--preset film|anime|sports] [--frames N]\n");
+               "  mfbench perf <video.mp4> [--fps 120] [--backend mflow|vtfrc] [--preset film|anime|sports] [--frames N]\n"
+               "  mfbench export <input> --output <out> [--fps 2x|60|120] [--backend mflow|vtfrc|blend]\n"
+               "                 [--preset film|anime|sports] [--codec hevc|h264|prores] [--bitrate Mbps]\n"
+               "                 [--quality 0..1] [--guard 0..1] [--smoothness 0..1] [--scene 0|1]\n"
+               "                 [--dedup 0|1] [--static-lock 0|1] [--letterbox 0|1] [--progress-json]\n");
         return 1;
     }
 
@@ -501,6 +1306,30 @@ int main(int argc, char **argv) {
         return 1;
     }
     const char *path = argv[2];
+
+    if (sub == "export") {
+        ExportOptions opt;
+        opt.input_path = path;
+        for (int i = 3; i < argc; ++i) {
+            std::string arg = argv[i];
+            if ((arg == "--output" || arg == "-o") && i + 1 < argc) opt.output_path = argv[++i];
+            else if (arg == "--fps" && i + 1 < argc) opt.fps_spec = argv[++i];
+            else if (arg == "--backend" && i + 1 < argc) opt.backend = argv[++i];
+            else if (arg == "--preset" && i + 1 < argc) opt.preset = argv[++i];
+            else if (arg == "--codec" && i + 1 < argc) opt.codec = argv[++i];
+            else if (arg == "--bitrate" && i + 1 < argc) opt.bitrate_mbps = std::stod(argv[++i]);
+            else if (arg == "--quality" && i + 1 < argc) opt.quality = std::stof(argv[++i]);
+            else if (arg == "--guard" && i + 1 < argc) { opt.has_guard = 1; opt.guard = std::stof(argv[++i]); }
+            else if (arg == "--smoothness" && i + 1 < argc) { opt.has_smoothness = 1; opt.smoothness = std::stof(argv[++i]); }
+            else if (arg == "--scene" && i + 1 < argc) { opt.has_scene = 1; opt.scene_detect = std::stoi(argv[++i]); }
+            else if (arg == "--dedup" && i + 1 < argc) { opt.has_dedup = 1; opt.dedup = std::stoi(argv[++i]); }
+            else if (arg == "--static-lock" && i + 1 < argc) { opt.has_static_lock = 1; opt.static_lock = std::stoi(argv[++i]); }
+            else if (arg == "--letterbox" && i + 1 < argc) { opt.has_letterbox = 1; opt.letterbox = std::stoi(argv[++i]); }
+            else if (arg == "--progress-json") opt.progress_json = true;
+        }
+        return cmd_export(opt);
+    }
+
     std::string backend = "mflow";
     std::string preset = "film";
     double fps = 120.0;
