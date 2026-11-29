@@ -1991,6 +1991,9 @@ final class MacFrameViewModel: ObservableObject {
     private var isLoadingInitial = false
     private var didAttemptAutoInject = false
     private var pollCounter: Int = 0
+    private var lastPollMs: UInt64 = 0
+    private var lastFramesOut: UInt64 = 0
+    private var lastActivePid: Int32 = 0
 
     init(startRuntime: Bool = true) {
         targetIinaPath = "/Applications/IINA.app"
@@ -2022,11 +2025,13 @@ final class MacFrameViewModel: ObservableObject {
             hotkeyManager.start(enabled: hotkeyEnabled, keyCode: hotkeyCode, carbonModifiers: hotkeyModifiers)
 
             ensureInjectedIfNeeded()
-            timer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in
+            let pollTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
                 Task { @MainActor in
                     self?.pollTelemetry()
                 }
             }
+            pollTimer.tolerance = 0.25
+            timer = pollTimer
         }
     }
 
@@ -2211,15 +2216,21 @@ final class MacFrameViewModel: ObservableObject {
         guard let st = ipcPtr else { return }
         let now = mf_ipc_now_ms()
         let hb = st.pointee.heartbeat_ms
-        let active = (hb > 0 && now >= hb && (now - hb) < 2000) && enabled
+        let curFrames = st.pointee.stats.frames_out
+        let pid = st.pointee.active_pid
+
+        let recentHb = (hb > 0 && now >= hb && (now - hb) < 2200)
+        let stalled = (isPlaybackActive && pid == lastActivePid && lastPollMs > 0 &&
+                       curFrames == lastFramesOut && now >= hb && (now - hb) >= 950)
+        let active = recentHb && !stalled && enabled
         let prevActive = isPlaybackActive
-        let prevOutFps = outputFps
+        let prevRoundedFps = Int(round(outputFps))
+
         isPlaybackActive = active
         if active {
             videoWidth     = st.pointee.video_width
             videoHeight    = st.pointee.video_height
             sourceFps      = st.pointee.source_fps
-            outputFps      = st.pointee.output_fps
             gpuTimeAvgMs   = st.pointee.stats.gpu_time_ms_avg
             gpuTimeP99Ms   = st.pointee.stats.gpu_time_ms_p99
             currentTier    = st.pointee.stats.current_tier
@@ -2227,25 +2238,41 @@ final class MacFrameViewModel: ObservableObject {
             fallbackRatio  = st.pointee.stats.fallback_ratio
             sceneCuts      = st.pointee.stats.scene_cuts
             dedupDrops     = st.pointee.stats.dedup_drops
-            framesOut      = st.pointee.stats.frames_out
+            framesOut      = curFrames
             isHdr          = st.pointee.is_hdr
             activeClient   = withUnsafePointer(to: &st.pointee.active_client) { ptr in
                 ptr.withMemoryRebound(to: CChar.self, capacity: 32) { cstr in
                     String(cString: cstr)
                 }
             }
+
+            if !prevActive || pid != lastActivePid || lastPollMs == 0 || now <= lastPollMs || curFrames < lastFramesOut {
+                outputFps = st.pointee.output_fps
+            } else {
+                let dtSec = Double(now - lastPollMs) / 1000.0
+                if dtSec >= 0.4 && curFrames > lastFramesOut {
+                    let inst = Double(curFrames - lastFramesOut) / dtSec
+                    outputFps = outputFps > 1.0 ? (0.7 * inst + 0.3 * outputFps) : inst
+                }
+            }
+            lastPollMs = now
+            lastFramesOut = curFrames
+            lastActivePid = pid
         } else if prevActive {
+            outputFps = 0.0
             isHdr = 0
             activeClient = ""
+            lastPollMs = 0
+            lastFramesOut = 0
         }
-        if prevActive != active || abs(prevOutFps - outputFps) >= 0.5 {
+
+        if prevActive != active || (active && prevRoundedFps != Int(round(outputFps))) {
             onStatusBarUpdate?()
         }
 
         pollCounter += 1
-        if pollCounter % 20 == 0 {
+        if autoInjectOnUpdate && pollCounter % 60 == 0 {
             refreshIinaInstallStatus()
-            refreshClientsStatus()
             ensureInjectedIfNeeded()
         }
     }
@@ -3374,6 +3401,12 @@ struct ControlCenterView: View {
         .padding(20)
         .frame(width: 650)
         .coordinateSpace(name: "main")
+        .onChange(of: vm.selectedTab) { _, newTab in
+            if newTab == .settings {
+                vm.refreshIinaInstallStatus()
+                vm.refreshClientsStatus()
+            }
+        }
         .overlay(
             GeometryReader { geo in
                 FloatingTipBanner(tip: vm.activeTip, space: "main", containerSize: geo.size)
@@ -4918,6 +4951,9 @@ final class MacFrameAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var popover: NSPopover!
     private var mainWindow: NSWindow?
     private var hostingController: NSHostingController<ControlCenterView>?
+    private var lastRenderedSymbol: String = ""
+    private var lastRenderedTitle: String = ""
+    private var lastRenderedDisabled: Bool? = nil
 
     private static let reopenNotification = Notification.Name("io.github.pseudoomer.macframe.openMainWindow")
 
@@ -5044,22 +5080,30 @@ final class MacFrameAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     private func updateStatusItemAppearance() {
         guard let btn = statusItem?.button, let vm = vm else { return }
-        let symbolName = vm.enabled
-            ? (vm.isPlaybackActive ? "bolt.horizontal.fill" : "sparkles.tv.fill")
-            : "tv"
+        let isDisabledStyle = !vm.enabled
+        let symbolName = vm.enabled ? "sparkles.tv.fill" : "tv.slash"
+        let titleText = (vm.enabled && vm.isPlaybackActive && vm.outputFps >= 1.0)
+            ? " \(Int(round(vm.outputFps)))"
+            : ""
+
+        if symbolName == lastRenderedSymbol &&
+           titleText == lastRenderedTitle &&
+           isDisabledStyle == lastRenderedDisabled {
+            return
+        }
+        lastRenderedSymbol = symbolName
+        lastRenderedTitle = titleText
+        lastRenderedDisabled = isDisabledStyle
+
         if let img = NSImage(systemSymbolName: symbolName, accessibilityDescription: "MacFrame") {
-            let cfg = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
+            let weight: NSFont.Weight = vm.enabled ? .semibold : .regular
+            let cfg = NSImage.SymbolConfiguration(pointSize: 12.5, weight: weight)
             let styled = img.withSymbolConfiguration(cfg) ?? img
             styled.isTemplate = true
             btn.image = styled
         }
-        if !vm.enabled {
-            btn.title = " OFF"
-        } else if vm.isPlaybackActive {
-            btn.title = " \(Int(round(vm.outputFps)))"
-        } else {
-            btn.title = " \(Int(vm.maxFpsCap))"
-        }
+        btn.appearsDisabled = isDisabledStyle
+        btn.title = titleText
     }
 
     @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
@@ -5137,6 +5181,8 @@ final class MacFrameAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             mainWindow = win
         }
 
+        vm.refreshIinaInstallStatus()
+        vm.refreshClientsStatus()
         mainWindow?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }

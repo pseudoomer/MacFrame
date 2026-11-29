@@ -23,7 +23,7 @@ Built natively on **Metal** and **VideoToolbox**, it delivers zero-copy real-tim
 | Area | Capabilities |
 |---|---|
 | **Multi-Client Live Interpolation** | One-click inject & lossless SHA-256 restore for **IINA**, **mpv** (CLI & `.app`), **VLC**, **Jellyfin Media Player**, and **Plex Desktop**, with custom path pickers and selective auto-reinject on updates. |
-| **Silent Menu Bar Mode & Auto-Start** | Native `SMAppService` Launch at Login, Dock icon auto-hide when closing the main window, left-click compact popover (`268pt`), and right-click Quit `NSMenu`. |
+| **Silent Menu Bar Mode & Auto-Start** | Native `SMAppService` Launch at Login, Dock icon auto-hide when closing the main window, distinct on/off menu bar icons (`sparkles.tv.fill` vs dimmed `tv.slash`) with low-power 1s real-time playback FPS, left-click compact popover (`268pt`), and right-click Quit `NSMenu`. |
 | **Global Hotkey** | Default **`⌥⇧F`** toggles interpolation on the fly from any app (customizable in Settings). |
 | **10-bit HDR Pipeline** | Full `P010` 10-bit GPU processing with `BT.2020`, `ST 2084 PQ / HLG`, `ST 2086` mastering display, and `MaxCLL / MaxFALL` metadata passthrough. |
 | **4-Way A/B Split Comparison** | Real-time GPU split screen (**Left/Right, Right/Left, Top/Bottom, Bottom/Top**) with an interactive 10%–90% divider slider. |

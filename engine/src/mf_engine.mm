@@ -259,6 +259,9 @@ struct mf_engine {
     // Live shared-memory IPC
     mf_ipc_state *ipc_state = nullptr;
     uint64_t last_ipc_seq = 0;
+    uint64_t fps_win_start_ms = 0;
+    uint64_t fps_win_start_frames = 0;
+    double measured_out_fps = 0.0;
 
     // Cached active pair state
     uint64_t prepared_f0_id = UINT64_MAX;
@@ -1115,12 +1118,31 @@ struct mf_engine {
         stats.dedup_drops  = timeline.dedup_drops();
         stats.current_tier = governor.current_tier();
 
-        ipc_state->heartbeat_ms = mf_ipc_now_ms();
+        uint64_t now_ms = mf_ipc_now_ms();
+        if (fps_win_start_ms == 0 || now_ms < fps_win_start_ms ||
+            (now_ms - fps_win_start_ms) > 3000 || stats.frames_out < fps_win_start_frames) {
+            fps_win_start_ms = now_ms;
+            fps_win_start_frames = stats.frames_out;
+            if (measured_out_fps <= 0.1) measured_out_fps = cfg.out_fps;
+        } else {
+            uint64_t dt_ms = now_ms - fps_win_start_ms;
+            if (dt_ms >= 500) {
+                uint64_t df = stats.frames_out - fps_win_start_frames;
+                double inst_fps = (double(df) * 1000.0) / double(dt_ms);
+                measured_out_fps = (measured_out_fps > 0.1)
+                    ? (0.65 * inst_fps + 0.35 * measured_out_fps)
+                    : inst_fps;
+                fps_win_start_ms = now_ms;
+                fps_win_start_frames = stats.frames_out;
+            }
+        }
+
+        ipc_state->heartbeat_ms = now_ms;
         ipc_state->active_pid   = getpid();
         ipc_state->video_width  = cfg.width;
         ipc_state->video_height = cfg.height;
         ipc_state->source_fps   = cfg.in_fps;
-        ipc_state->output_fps   = cfg.out_fps;
+        ipc_state->output_fps   = (measured_out_fps > 0.1) ? measured_out_fps : cfg.out_fps;
         ipc_state->is_hdr       = stats.is_hdr;
         std::snprintf(ipc_state->active_client, sizeof(ipc_state->active_client), "%s",
                       detect_host_client_name());
@@ -1262,6 +1284,9 @@ void mf_engine_reset(mf_engine *e) {
         e->governor.reset();
         e->frame_store.clear();
         e->clear_state_textures();
+        e->fps_win_start_ms = 0;
+        e->fps_win_start_frames = 0;
+        e->measured_out_fps = 0.0;
     }
 }
 
