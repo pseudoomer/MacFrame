@@ -5,8 +5,8 @@
 MacFrame is organized into five decoupled layers linked via zero-latency `mmap` shared memory (`~/Library/Application Support/MacFrame/ipc_state.bin`, ABI v2):
 
 1. **`MacFrame.app` (`app/MacFrameApp.swift`)**:
-   - Standalone macOS 26.0+ SwiftUI + AppKit control center (`Live Interpolation`, `Video Export`, `Settings`) with silent menu bar mode (`NSStatusItem` popover + right-click Quit `NSMenu` + automatic Dock icon hiding on window close), `SMAppService` Launch at Login, Carbon global hotkey (`⌥⇧F` + custom recorder), 8 languages, and adaptive Light/Dark monochrome design.
-   - Embeds all client libraries/plugins in `Contents/Resources/` and the offline `mfbench` binary in `Contents/Helpers/mfbench`.
+   - Standalone macOS 26.0+ SwiftUI + AppKit control center (`Live Interpolation`, `Video Export`, `Settings`) with silent menu bar mode (`NSStatusItem` popover + distinct `sparkles.tv.fill` / dimmed `tv.slash` status icons with 1s real-time playback FPS + right-click Quit `NSMenu` + automatic Dock icon hiding on window close), `SMAppService` Launch at Login, Carbon global hotkey (`⌥⇧F` + custom recorder), 8 languages, and adaptive Light/Dark monochrome design paired with a flat solid-color dual-frame app icon (`tools/make-icon/make_icon.swift` → `app/Resources/AppIcon.icns`).
+   - Embeds all client libraries/plugins in `Contents/Resources/` and the offline `mfbench` binary in `Contents/Helpers/mfbench`, and includes a fixed `@2x` Retina UI snapshot dumper (`--dump-snapshots`) for visual QA.
 
 2. **`libmacframe.dylib` (`engine/`)**:
    - Objective-C++20 + Metal Shading Language (MSL) interpolation engine with a versioned C ABI (`MF_ABI_VERSION == 2` in `engine/include/macframe/macframe.h`).

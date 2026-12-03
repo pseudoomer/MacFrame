@@ -1,6 +1,6 @@
 # <img src="./docs/images/icon-1024.png" width="40" align="top" /> MacFrame
 
-[中文文档 (README.zh-CN.md)](./README.zh-CN.md) | [Architecture](./docs/ARCHITECTURE.md) | [Algorithm](./docs/ALGORITHM.md) | [Tuning](./docs/TUNING.md) | [FAQ](./docs/FAQ.md)
+[中文文档 (README.zh-CN.md)](./README.zh-CN.md) | [Install](./docs/INSTALL.md) | [Architecture](./docs/ARCHITECTURE.md) | [Algorithm](./docs/ALGORITHM.md) | [Tuning](./docs/TUNING.md) | [FAQ](./docs/FAQ.md)
 
 **MacFrame** is an open-source GPU frame interpolation and offline video export suite for **Apple Silicon Macs**.
 

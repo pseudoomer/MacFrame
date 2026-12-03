@@ -39,6 +39,14 @@ All backups (binaries, dylibs, `_CodeSignature`, entitlements, and SHA-256 manif
 ./scripts/build-ffmpeg-iina.sh /Applications/IINA.app
 ./scripts/build-ffmpeg-clients.sh all
 ./scripts/build-engine.sh
+./scripts/build-dmg.sh # optional: package dist/MacFrame-v*-macos.dmg
+```
+
+To regenerate the flat solid-color app icon (`app/Resources/AppIcon.icns` and `docs/images/icon-1024.png`):
+```bash
+swift tools/make-icon/make_icon.swift /tmp/MacFrame.iconset docs/images/icon-1024.png
+iconutil -c icns /tmp/MacFrame.iconset -o app/Resources/AppIcon.icns
+rm -rf /tmp/MacFrame.iconset
 ```
 
 ## Uninstalling

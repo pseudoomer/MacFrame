@@ -1,6 +1,6 @@
 # <img src="./docs/images/icon-1024.png" width="40" align="top" /> MacFrame
 
-[English](./README.md) | [架构设计](./docs/ARCHITECTURE.md) | [算法说明](./docs/ALGORITHM.md) | [调优参数](./docs/TUNING.md) | [常见问题](./docs/FAQ.md)
+[English](./README.md) | [安装指南](./docs/INSTALL.md) | [架构设计](./docs/ARCHITECTURE.md) | [算法说明](./docs/ALGORITHM.md) | [调优参数](./docs/TUNING.md) | [常见问题](./docs/FAQ.md)
 
 **MacFrame** 是面向 **Apple Silicon Mac** 的开源视频补帧与离线导出套件，现已支持 **IINA、mpv、VLC、Jellyfin Media Player、Plex Desktop** 五大播放器实时 GPU 补帧，以及内置的 **批量视频插帧导出**。
 

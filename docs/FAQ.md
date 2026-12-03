@@ -17,6 +17,10 @@ MacFrame supports five players on Apple Silicon (macOS 26.0+):
 ### Q: Why does Batch Video Export say "MP4/MOV Only" unless `ffmpeg` is installed?
 Native `.mp4`, `.mov`, and `.m4v` interpolation + lossless audio passthrough run 100% natively on macOS `AVAssetReader` and `AVAssetWriter` with zero external tools. When `ffmpeg` is present on your system (e.g. `brew install ffmpeg`), MacFrame automatically unlocks `.mkv` demuxing and lossless multi-audio / soft-subtitle (`.srt`, `.ass`, `.pgs`) stream remuxing.
 
+### Q: What do the menu bar icons and numbers indicate?
+- **Solid `sparkles.tv.fill` icon**: Real-time interpolation is enabled. During active playback, the current interpolated frame rate is shown beside the icon and refreshed once per second at minimal CPU/GPU overhead.
+- **Dimmed `tv.slash` icon**: Real-time interpolation is disabled and all players run in native passthrough mode.
+
 ### Q: How do I exit MacFrame completely when closing the main window hides the Dock icon?
 Closing the main window transitions `MacFrame.app` into silent menu bar mode so your Dock stays clean while global hotkey (`⌥⇧F`) and player IPC stay active. **Right-click** the MacFrame icon in the macOS menu bar and choose **Quit MacFrame**.
 

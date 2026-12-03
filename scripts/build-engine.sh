@@ -21,7 +21,11 @@ mkdir -p "${STAGE_BUNDLE}/Contents/Resources"
 
 cp "${ROOT_DIR}/app/Info.plist" "${STAGE_BUNDLE}/Contents/Info.plist"
 if [[ ! -f "${ROOT_DIR}/app/Resources/AppIcon.icns" ]]; then
-    swift "${ROOT_DIR}/tools/make-icon/make_icon.swift" "${ROOT_DIR}/app/Resources/AppIcon.icns" "${ROOT_DIR}/docs/images/icon-1024.png"
+    ICONSET_TMP="/tmp/MacFrame_$$.iconset"
+    rm -rf "${ICONSET_TMP}"
+    swift "${ROOT_DIR}/tools/make-icon/make_icon.swift" "${ICONSET_TMP}" "${ROOT_DIR}/docs/images/icon-1024.png"
+    iconutil -c icns "${ICONSET_TMP}" -o "${ROOT_DIR}/app/Resources/AppIcon.icns"
+    rm -rf "${ICONSET_TMP}"
 fi
 cp "${ROOT_DIR}/app/Resources/AppIcon.icns" "${STAGE_BUNDLE}/Contents/Resources/AppIcon.icns"
 cp "${BUILD_DIR}/libmacframe.1.0.0.dylib" "${STAGE_BUNDLE}/Contents/Frameworks/libmacframe.1.0.0.dylib"

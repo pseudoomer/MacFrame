@@ -3150,14 +3150,14 @@ struct AppBrandIcon: View {
                 .resizable()
                 .interpolation(.high)
                 .frame(width: size, height: size)
-                .saturation(enabled ? 0.65 : 0.05)
+                .saturation(enabled ? 1.0 : 0.05)
                 .opacity(enabled ? 1.0 : 0.65)
         } else if let img = NSApp.applicationIconImage {
             Image(nsImage: img)
                 .resizable()
                 .interpolation(.high)
                 .frame(width: size, height: size)
-                .saturation(enabled ? 0.65 : 0.05)
+                .saturation(enabled ? 1.0 : 0.05)
                 .opacity(enabled ? 1.0 : 0.65)
         } else {
             RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
@@ -4783,7 +4783,22 @@ func renderHostingViewToPNG<V: View>(_ view: V, dark: Bool, path: String) {
     let size = hosting.fittingSize
     hosting.frame = NSRect(origin: .zero, size: size)
     hosting.layoutSubtreeIfNeeded()
-    guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { return }
+    let scale: CGFloat = 2.0
+    let pxW = max(1, Int(ceil(size.width * scale)))
+    let pxH = max(1, Int(ceil(size.height * scale)))
+    guard let rep = NSBitmapImageRep(
+        bitmapDataPlanes: nil,
+        pixelsWide: pxW,
+        pixelsHigh: pxH,
+        bitsPerSample: 8,
+        samplesPerPixel: 4,
+        hasAlpha: true,
+        isPlanar: false,
+        colorSpaceName: .deviceRGB,
+        bytesPerRow: 0,
+        bitsPerPixel: 0
+    ) else { return }
+    rep.size = size
     hosting.cacheDisplay(in: hosting.bounds, to: rep)
     if let png = rep.representation(using: .png, properties: [:]) {
         try? png.write(to: URL(fileURLWithPath: path))
