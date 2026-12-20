@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 // mf_autohook.mm — Automatic in-process libmpv controller for IINA.
 // Loaded automatically when IINA maps libavfilter.12.dylib -> libmacframe.dylib.
 // Hooks IINA's Mach-O GOT entries for libmpv so MacFrame.app can enable/disable

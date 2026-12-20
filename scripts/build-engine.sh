@@ -53,6 +53,7 @@ fi
 # Embed installer, ABI verifier, IINA plugin, and prebuilt dylibs inside MacFrame.app
 # so /Applications/MacFrame.app can inject, auto-reinject, and restore IINA completely standalone
 PAYLOAD_DIR="${STAGE_BUNDLE}/Contents/Resources"
+cp -f "${ROOT_DIR}/LICENSE" "${ROOT_DIR}/docs/licenses/GPL-3.0.txt" "${PAYLOAD_DIR}/"
 mkdir -p "${PAYLOAD_DIR}/installer" "${PAYLOAD_DIR}/scripts" "${PAYLOAD_DIR}/iina-plugin" "${PAYLOAD_DIR}/mpv" "${PAYLOAD_DIR}/dist"
 cp -f "${ROOT_DIR}/installer/macframe-install.sh" "${PAYLOAD_DIR}/installer/macframe-install.sh"
 cp -f "${ROOT_DIR}/installer/macframe-uninstall.sh" "${PAYLOAD_DIR}/installer/macframe-uninstall.sh"

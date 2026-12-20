@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 // MacFrame — Standalone macOS App & Silent Menu Bar Controller for Frame Interpolation
 
 import AppKit

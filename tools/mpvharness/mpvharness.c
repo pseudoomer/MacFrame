@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 // mpvharness: headless libmpv player used to test MacFrame inside IINA's own
 // libmpv/FFmpeg build. Renders through the OpenGL render API into an offscreen
 // FBO (the same path IINA uses), so VideoToolbox hwdec + interop are active.

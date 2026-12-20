@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: GPL-3.0-or-later
+-- SPDX-License-Identifier: LicenseRef-MITNC-1.0
 -- MacFrame mpv live synchronization script
 -- Automatically attaches/detaches @macframe:lavfi=[macframe=...] and syncs
 -- MacFrame.app settings in real time without modifying user's native settings

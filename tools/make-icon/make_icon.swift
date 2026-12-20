@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 // Renders the MacFrame app icon (all macOS iconset sizes) with CoreGraphics.
 // usage: swift tools/make-icon/make_icon.swift <out.iconset> [preview.png]
 //        iconutil -c icns <out.iconset> -o app/Resources/AppIcon.icns

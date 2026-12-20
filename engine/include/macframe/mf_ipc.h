@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 #ifndef MACFRAME_IPC_H
 #define MACFRAME_IPC_H
 

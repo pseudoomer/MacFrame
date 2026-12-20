@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 // MacFrame IINA Companion Plugin (HUD & Menu Shortcut)
 // Note: Filter attachment and native-setting restoration are handled directly
 // in-process by libmacframe's C++ autohook (mf_autohook.mm), so MacFrame works

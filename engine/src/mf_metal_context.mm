@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 #include "mf_metal_context.hpp"
 #include "mf_shaders.h"
 #import <Foundation/Foundation.h>
